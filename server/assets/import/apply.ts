@@ -58,6 +58,7 @@ export async function applyPlan(prepared: PreparedPlan, assetRoot: string, opts:
     for (const m of plan.models) {
       tick();
       if (m.status === 'duplicate') report.skipped.push({ id: m.id, kind: 'model', reason: '内容相同，已在素材库中' });
+      else if (m.status === 'skipped') report.skipped.push({ id: m.id, kind: 'model', reason: '已在核对表中选择跳过' });
       else if (m.status === 'conflict' && !opts.overwrite) report.skipped.push({ id: m.id, kind: 'model', reason: 'id 已存在且内容不同；未选择覆盖，已跳过' });
       else if (m.status === 'error') report.skipped.push({ id: m.id, kind: 'model', reason: `有错误：${m.errors.join('；')}` });
       else {
@@ -65,7 +66,7 @@ export async function applyPlan(prepared: PreparedPlan, assetRoot: string, opts:
           const pm = prepared.models.get(m.src)!;
           const dir = path.join(stage, 'models', m.id);
           await fs.mkdir(dir, { recursive: true });
-          await fs.writeFile(path.join(dir, 'model3.json'), pm.model3);
+          await fs.writeFile(path.join(dir, pm.modelFile), pm.modelJson);
           for (const f of pm.files) {
             await fs.mkdir(path.dirname(path.join(dir, f.dest)), { recursive: true });
             await fs.copyFile(path.join(prepared.srcRoot, f.src), path.join(dir, f.dest));

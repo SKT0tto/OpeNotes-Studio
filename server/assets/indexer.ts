@@ -11,6 +11,7 @@ import type {
 } from '../../shared/schema/assets';
 import { resolveInside } from '../util/safePath';
 import { readMotionStats } from './motionStats';
+import { frameStat, parseMtn } from '../../shared/catalog/cubism2';
 import { readLabelFile } from './labels';
 import { bgCategoryOf } from '../../shared/director/bgCategory';
 import type { LabelFile } from '../../shared/schema/assetLabels';
@@ -18,7 +19,7 @@ import type { LabelFile } from '../../shared/schema/assetLabels';
 export const NPC_BAND_NAME = '配角 / NPC';
 const AUDIO_EXT = new Set(['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.opus']);
 /** Bump whenever ModelEntry's shape or the motion/expression name parsing changes. */
-const CACHE_SCHEMA = 2;
+const CACHE_SCHEMA = 3;
 
 export interface ModelPart { models: ModelEntry[]; modelSigs: string[]; modelWarnings: string[] }
 const MODEL_PARTS = new WeakMap<Catalog, ModelPart>();
@@ -112,11 +113,56 @@ interface Model3 {
   };
 }
 
+interface Model2 {
+  model?: string;
+  textures?: string[];
+  physics?: string;
+  pose?: string;
+  expressions?: Array<{ name?: string; file?: string }>;
+  motions?: Record<string, Array<{ file?: string }>>;
+}
+
+/** Duration and facing stats of a Cubism 2 `.mtn` motion; null when missing or unreadable. */
+async function readMtnStats(file: string): Promise<MotionEntry['stats']> {
+  try {
+    const m = parseMtn(await fs.readFile(file, 'utf8'));
+    if (!m) return null;
+    return {
+      duration: m.duration, fps: m.fps, loop: false,
+      angleX: frameStat(m.curves.get('PARAM_ANGLE_X')), bodyAngleX: frameStat(m.curves.get('PARAM_BODY_ANGLE_X')), eyeBallX: frameStat(m.curves.get('PARAM_EYE_BALL_X')),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A Cubism 2 `model.json` read as the Cubism 3 shape the rest of the indexer understands. */
+function model2As3(j: Model2): Model3 {
+  return {
+    FileReferences: {
+      ...(j.model ? { Moc: j.model } : {}),
+      Textures: j.textures ?? [],
+      ...(j.physics ? { Physics: j.physics } : {}),
+      Expressions: (j.expressions ?? []).map((e) => ({ ...(e.name ? { Name: e.name } : {}), ...(e.file ? { File: e.file } : {}) })),
+      Motions: Object.fromEntries(Object.entries(j.motions ?? {}).map(([k, list]) => [k, list.map((m) => (m.file ? { File: m.file } : {}))])),
+    },
+  };
+}
+
+/** `model3.json`, else a Cubism 2 `model.json`, else null. */
+async function modelFileOf(dir: string): Promise<'model3.json' | 'model.json' | null> {
+  if (await statOrNull(path.join(dir, 'model3.json'))) return 'model3.json';
+  if (await statOrNull(path.join(dir, 'model.json'))) return 'model.json';
+  return null;
+}
+
 async function indexModel(
-  modelsDir: string, id: string, readLimit: <T>(fn: () => Promise<T>) => Promise<T>,
+  modelsDir: string, id: string, readLimit: <T>(fn: () => Promise<T>) => Promise<T>, modelFile: 'model3.json' | 'model.json' = 'model3.json',
 ): Promise<ModelEntry> {
   const dir = path.join(modelsDir, id);
-  const json = JSON.parse(await fs.readFile(path.join(dir, 'model3.json'), 'utf8')) as Model3;
+  const legacy = modelFile === 'model.json';
+  const raw = JSON.parse((await fs.readFile(path.join(dir, modelFile), 'utf8')).replace(/^\uFEFF/, '')) as unknown;
+  const json = legacy ? model2As3(raw as Model2) : (raw as Model3);
   const refs = json.FileReferences ?? {};
   const exists = async (rel: string | undefined): Promise<boolean> => {
     if (!rel) return false;
@@ -146,7 +192,7 @@ async function indexModel(
       if (!file) return [];
       return [readLimit(async (): Promise<MotionEntry> => {
         const abs = resolveInside(dir, file);
-        const stats = abs ? await readMotionStats(abs) : null;
+        const stats = abs ? await (legacy ? readMtnStats(abs) : readMotionStats(abs)) : null;
         if (!stats) missing.push(file);
         const p = parseMotionName(name);
         return { name, file, family: p.family, side: p.side, variant: p.variant, stats };
@@ -160,12 +206,13 @@ async function indexModel(
     id,
     ...idDerived(id),
     hasPhysics,
-    url: `/assets/models/${encodeURIComponent(id)}/model3.json`,
+    url: `/assets/models/${encodeURIComponent(id)}/${modelFile}`,
     preview,
     textureCount: (refs.Textures ?? []).length,
     motions,
     expressions,
     missingFiles: missing,
+    ...(legacy ? { legacy: true } : {}),
   };
 }
 
@@ -187,7 +234,7 @@ function idDerived(id: string) {
 async function modelSignature(modelsDir: string, id: string): Promise<string> {
   const dir = path.join(modelsDir, id);
   const stats = await Promise.all(
-    ['model3.json', '.', 'motions', 'expressions', 'preview.png'].map((n) => statOrNull(path.join(dir, n))),
+    ['model3.json', 'model.json', '.', 'motions', 'expressions', 'preview.png'].map((n) => statOrNull(path.join(dir, n))),
   );
   return stats.map((s) => (s ? `${s.mtimeMs}:${s.size}` : '-')).join('|');
 }
@@ -239,7 +286,9 @@ async function indexBackgrounds(assetRoot: string, manifest: Manifest | null, si
       name: label?.title ?? label?.nameOverride ?? upName ?? str(m?.name) ?? id,
       aliases: strArray(m?.aliases),
       kind: str(m?.kind),
-      location: str(m?.location),
+      // the place a scene's location strip shows: the curated label place first (as the background browser does), then the manifest, then
+      // the place part of the label title ("有顶商店街·灯笼招牌（日）" -> "有顶商店街"); never the full title with its area and time of day
+      location: label?.placeName ?? label?.location ?? str(m?.location) ?? (label?.title ? label.title.split('·')[0]!.replace(/（[^）]*）$/, '').trim() || null : null),
       category: bgCategoryOf({ id, kind: str(m?.kind), labels: label }),
       setting: str(m?.setting) ?? (label?.indoor === 'outdoor' ? '室外' : label?.indoor === 'indoor' ? '室内' : null),
       time: str(m?.time) ?? ({ day: '日间', dusk: '傍晚', night: '夜间' } as Record<string, string>)[label?.time ?? ''] ?? null,
@@ -286,9 +335,14 @@ async function indexAudio(assetRoot: string, audioRoots: string[], sigs: string[
 }
 
 function buildCharacters(models: ModelEntry[], manifest: Manifest | null): { characters: CharacterEntry[]; bands: BandEntry[] } {
-  const bands: BandEntry[] = bandsData.bands.map((b) => ({ key: b.key, name: b.name, memberKeys: b.members, formation: b.formation }));
-  const bandName = new Map(bands.map((b) => [b.key, b.name]));
-  const known = new Map(charactersData.characters.map((c) => [c.key, c]));
+  // a band is offered only when the library holds at least one of its members (no formation, prompt line or picker entry for a
+  // band nobody can play, e.g. the Girls Band Party bands before their models are imported)
+  const present = new Set(models.map((m) => m.characterKey));
+  const bands: BandEntry[] = bandsData.bands
+    .filter((b) => b.members.some((k) => present.has(k)))
+    .map((b) => ({ key: b.key, name: b.name, memberKeys: b.members, formation: b.formation }));
+  const bandName = new Map(bandsData.bands.map((b) => [b.key, b.name]));
+  const known = new Map((charactersData.characters as Array<{ key: string; name: string; band: string; role: string; aliases?: string[] }>).map((c) => [c.key, c] as const));
   const manifestByKey = new Map<string, NonNullable<Manifest['models']>[number]>();
   for (const m of manifest?.models ?? []) if (m.characterKey && !manifestByKey.has(m.characterKey)) manifestByKey.set(m.characterKey, m);
 
@@ -306,7 +360,7 @@ function buildCharacters(models: ModelEntry[], manifest: Manifest | null): { cha
       role: k?.role ?? null,
       color: mf?.color ?? null,
       isSub,
-      aliases: mf?.aliases ?? [],
+      aliases: mf?.aliases ?? k?.aliases ?? [],
       modelIds: models.filter((m) => m.characterKey === key).map((m) => m.id),
     };
   });
@@ -356,7 +410,8 @@ export async function buildCatalog(opts: IndexerOptions): Promise<Catalog> {
   } else {
     const ids = await listDirs(modelsDir);
     const indexed = await mapPool(ids, 16, async (id): Promise<ModelEntry | null> => {
-      if (!(await statOrNull(path.join(modelsDir, id, 'model3.json')))) {
+      const modelFile = await modelFileOf(path.join(modelsDir, id));
+      if (!modelFile) {
         warnings.push(`models/${id}: no model3.json, skipped`);
         return null;
       }
@@ -370,7 +425,7 @@ export async function buildCatalog(opts: IndexerOptions): Promise<Catalog> {
         return entry;
       }
       try {
-        const entry = await indexModel(modelsDir, id, readLimit);
+        const entry = await indexModel(modelsDir, id, readLimit, modelFile);
         nextCache.models[id] = { sig, entry };
         return entry;
       } catch (e) {

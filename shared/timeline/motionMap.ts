@@ -14,10 +14,10 @@ export const EMOTION_GESTURE: Record<string, string[]> = {
   sad: ['sad01', 'cry01'],
   angry: ['angry01'],
   surprised: ['surprised01', 'question01'],
-  shy: ['kime01', 'smile02'],
-  thinking: ['thinking01', 'check01', 'question01'],
+  shy: ['shame01', 'kime01', 'smile02'],
+  thinking: ['thinking01', 'check01', 'question01', 'eeto01'],
   serious: ['serious01', 'nod02'],
-  neutral: ['nod01', 'look01', 'check01', 'nod02'],
+  neutral: ['nod01', 'look01', 'check01', 'nod02', 'nf01', 'nf02', 'nf03'],
 };
 
 /**
@@ -29,23 +29,24 @@ export const LISTENER_REACTION: Record<string, string[]> = {
   sad: ['sad01', 'look01', 'nod01', 'check01'],
   angry: ['serious01', 'nod02', 'look01'],
   surprised: ['question01', 'look01', 'nod01'],
-  shy: ['kime01', 'smile02', 'look01', 'check01'],
-  thinking: ['thinking01', 'check01', 'nod01', 'question01'],
+  shy: ['shame01', 'kime01', 'smile02', 'look01', 'check01'],
+  thinking: ['thinking01', 'check01', 'nod01', 'question01', 'eeto01'],
   serious: ['nod02', 'serious01', 'look01', 'check01'],
-  neutral: ['nod01', 'look01', 'check01', 'nod02', 'smile01'],
+  neutral: ['nod01', 'look01', 'check01', 'nod02', 'smile01', 'nf01', 'nf03'],
 };
 
 /** Mild gestures every everyday model has, used when nothing closer exists. */
-const GENERIC_GESTURES = ['nod01', 'look01', 'check01', 'nod02', 'smile01', 'thinking01', 'question01', 'serious01'];
+// nf01.. are the plain talking gestures of Girls Band Party models (no nod / look / check there)
+const GENERIC_GESTURES = ['nod01', 'look01', 'check01', 'nod02', 'smile01', 'thinking01', 'question01', 'serious01', 'nf01', 'nf02', 'nf03'];
 
 /** Keyword -> preferred families (matched on the wanted name, lower case). */
 const CATEGORY: Array<[RegExp, string[]]> = [
-  [/smile|happy|laugh|joy|cheer|wink|grin/, ['smile01', 'smile02', 'smile03', 'nod01']],
+  [/smile|happy|laugh|joy|cheer|wink|grin/, ['smile01', 'smile02', 'smile03', 'nod01', 'oowarai01', 'jaan01']],
   [/cry|tear|sad|sorrow|sob|depress/, ['sad01', 'cry01', 'sad02']],
   [/angry|mad|rage|furious|scream|sneer/, ['angry01', 'serious01', 'angry02']],
   [/surpris|shock|amaze|startle|panic|gasp/, ['surprised01', 'surprised02', 'question01']],
-  [/shy|blush|embarrass|kime|bashful/, ['kime01', 'kime02', 'smile02']],
-  [/think|ponder|doubt|wonder|question|puzzl|hmm/, ['thinking01', 'question01', 'check01']],
+  [/shy|blush|embarrass|kime|bashful|shame|mitore/, ['kime01', 'kime02', 'smile02', 'shame01', 'mitore01']],
+  [/think|ponder|doubt|wonder|question|puzzl|hmm|eeto/, ['thinking01', 'question01', 'check01', 'eeto01']],
   [/nod|agree|^yes|understand|^ok$/, ['nod01', 'nod02', 'nod03']],
   [/look|glance|gaze|stare|watch/, ['look01', 'look02', 'check01']],
   [/denial|deny|shake|refuse|reject|^no\d*$/, ['denial01', 'denial02', 'serious01']],
@@ -70,7 +71,8 @@ export const isIdleFamily = (family: string): boolean => /^idle/i.test(family);
 /** Families that run as a loop until something replaces them: idles and the instrument-playing motions of live-mode models. */
 export const isLoopFamily = (family: string): boolean => /^(idle|play)/i.test(family);
 /** Motions that are expression files, tears and other effects rather than body gestures. */
-const NOT_A_GESTURE = /^(exp_|misc_|idle|forget|haruhikage|habit|ide\d|spray|maskoff|spin|jitabata|sing|confrict)/i;
+// Girls Band Party: nnf* duplicate nf*, sys-* are system / stage motions, sleep* lie the character down
+const NOT_A_GESTURE = /^(exp_|misc_|idle|forget|haruhikage|habit|ide\d|spray|maskoff|spin|jitabata|sing|confrict|nnf|sys-|sleep)/i;
 const LIVE_FAMILY = /^(play|action|finish)/i;
 
 const families = (motions: readonly MotionEntry[]): string[] => [...new Set(motions.map((m) => m.family))];

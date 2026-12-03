@@ -9,7 +9,7 @@ import { EMOTION_EXPR } from '../timeline/compile';
 import { canon, familyOfName, isIdleFamily, mapExpressionName, mapMotionFamily } from '../timeline/motionMap';
 import { traceability, type Paragraph } from './paragraphs';
 import { defaultModel, lookup, rankBackgrounds, selectable, type DirectorCatalog, type Lookup } from './resources';
-import { MAX_BG_MOVES, MAX_DIM_BEATS, MEMORY_CUE, MONOLOGUE_TEXT, SPECIAL_ATTENTION } from './vocab';
+import { MAX_BG_MOVES, MAX_DIM_BEATS, MEMORY_CUE, MONOLOGUE_TEXT, SLOT_X, SPECIAL_ATTENTION, type SlotName } from './vocab';
 import { stageEvents, stageTimeline } from './stage';
 import { normalizeIntents } from './intentNormalize';
 import { allowedBackgrounds, bandText, bgFit, sceneBands, type SceneWho } from './bandFit';
@@ -327,6 +327,58 @@ function unmergeDialogue(d: SceneDirection, warnings: string[], paragraphs: Para
   for (const c of d.costumeChanges) c.beatIndex = newIndex[Math.min(Math.max(0, c.beatIndex), newIndex.length - 1)] ?? c.beatIndex;
 }
 
+/**
+ * Walking never makes two people pass through each other: "两人走到中央" from left and right means both step in, not that they swap
+ * sides on the way. When the moves of one beat would reverse the left-right order of people on stage (or put two on one slot), the
+ * movers keep their order and take the target slots left to right; a move that still crosses someone who stands still is dropped.
+ * Beats the user fixed are left as they are.
+ */
+export function keepStageOrder(d: SceneDirection, fixed: (b: DirectedBeat) => boolean): string[] {
+  const warnings: string[] = [];
+  const at = new Map<string, number>();
+  for (const b of d.blocking) at.set(b.castId, SLOT_X[b.slot]);
+  const entersAt = new Map<string, number>();
+  d.beats.forEach((b, bi) => b.actors.forEach((a) => { if (a.enter && !entersAt.has(a.castId)) entersAt.set(a.castId, bi); }));
+  const gone = new Set<string>();
+  d.beats.forEach((b, bi) => {
+    const onStage = (c: string) => at.has(c) && (entersAt.get(c) ?? -1) <= bi && !gone.has(c);
+    const movers = b.actors.filter((a) => a.move && at.has(a.castId));
+    if (movers.length > 0 && !fixed(b)) {
+      const staying = [...at.keys()].filter((c) => onStage(c) && !movers.some((a) => a.castId === c));
+      // movers keep their order among themselves
+      const targets = movers.map((a) => a.move!).sort((x, y) => SLOT_X[x] - SLOT_X[y]);
+      const byOrder = [...movers].sort((x, y) => at.get(x.castId)! - at.get(y.castId)!);
+      byOrder.forEach((a, i) => {
+        const to: SlotName = targets[i]!;
+        if (to !== a.move) warnings.push(`第 ${bi + 1} 句 ${a.castId} 的走位 ${a.move} 会和别人交换左右，已改为 ${to}`);
+        a.move = to;
+      });
+      // and never cross or land on someone standing still
+      for (const a of byOrder) {
+        if (!onStage(a.castId)) continue;
+        const from = at.get(a.castId)!;
+        const to = SLOT_X[a.move!];
+        const blocked = staying.some((c) => {
+          const x = at.get(c)!;
+          return Math.abs(x - to) < 1e-6 || (from < x && to > x) || (from > x && to < x);
+        });
+        if (blocked) {
+          warnings.push(`第 ${bi + 1} 句 ${a.castId} 的走位 ${a.move} 会穿过或撞上站着的人，已取消`);
+          a.move = null;
+        }
+      }
+      // a move to where the person already stands is no move
+      for (const a of movers) if (a.move && Math.abs(SLOT_X[a.move] - at.get(a.castId)!) < 1e-6) a.move = null;
+    }
+    for (const a of b.actors) {
+      if (a.move && at.has(a.castId)) at.set(a.castId, SLOT_X[a.move]);
+      if (a.exit) gone.add(a.castId);
+      if (a.enter) gone.delete(a.castId);
+    }
+  });
+  return warnings;
+}
+
 export function validateDirection(input: SceneDirection, ctx: DirectionContext): Validated<SceneDirection> {
   const L: Lookup = lookup(ctx.catalog);
   const warnings: string[] = [];
@@ -625,6 +677,7 @@ export function validateDirection(input: SceneDirection, ctx: DirectionContext):
       }
     });
   }
+  warnings.push(...keepStageOrder(d, (b) => !!b.keepId && !!ctx.fixedBeatIds?.has(b.keepId)));
   // travel: intent labels that contradict the picture are relabelled (a locked / user beat is never touched)
   if (ctx.cameraSystem === 'travel') {
     warnings.push(...normalizeIntents(d.beats, {

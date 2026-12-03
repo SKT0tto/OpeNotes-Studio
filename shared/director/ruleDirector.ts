@@ -17,6 +17,7 @@ import { autoSelectable } from './bgCategory';
 import { detectMoves } from './ruleMoves';
 import { MAX_RULE_MEMORY_BEATS, MEMORY_CUE, MONOLOGUE_TEXT, RULE_MEMORY_CUE, RULE_MEMORY_END_CUE, RULE_SHAKE_CUE } from './vocab';
 import { defaultModel, lookup, rankBackgrounds, selectable, type DirectorCatalog } from './resources';
+import { NAME_PARTS } from '../catalog/romaji';
 
 // ---- names -----------------------------------------------------------------------------------------------------
 export interface NameIndex {
@@ -28,14 +29,33 @@ const CJK = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+$/u;
 
 export function nameIndex(cat: DirectorCatalog): NameIndex {
   const seen = new Map<string, string>();
-  for (const c of cat.characters) {
-    if (c.isSub) continue;
+  const mains = cat.characters.filter((c) => !c.isSub);
+  for (const c of mains) {
     for (const n of [c.name, c.nickname ?? '', ...c.aliases]) {
       const t = n.trim();
       if (t.length >= 1 && CJK.test(t) && !seen.has(t)) seen.set(t, c.key);
     }
   }
+  // novels mostly call people by the given name ("六花笑着说"); the library manifest only carries nicknames for some characters,
+  // so the given name of every known character counts too, unless two characters on the list share it
+  const given = new Map<string, string[]>();
+  for (const c of mains) {
+    const g = NAME_PARTS[c.key]?.given;
+    if (g && CJK.test(g) && c.name.endsWith(g) && g !== c.name) given.set(g, [...(given.get(g) ?? []), c.key]);
+  }
+  for (const [g, keys] of given) if (keys.length === 1 && !seen.has(g)) seen.set(g, keys[0]!);
   return { names: [...seen.entries()].map(([text, key]) => ({ text, key })).sort((a, b) => b.text.length - a.text.length) };
+}
+
+/**
+ * A one-character name ("灯") is also an everyday word. It counts only where a name can stand: at the start of a sentence or
+ * clause, or after a word that takes a person ("和灯", "看着灯"); "录音棚的灯" or "台灯" is the lamp.
+ */
+const NAME_BEFORE = new Set([...'和跟与同对向把让给叫被替帮陪等找喊问看着了是']);
+const HAN = /\p{Script=Han}/u;
+function nameCanStand(text: string, at: number): boolean {
+  const prev = text[at - 1];
+  return prev === undefined || !HAN.test(prev) || NAME_BEFORE.has(prev);
 }
 
 /** Known names in `text` with their position, left to right (a longer name hides the shorter ones inside it). */
@@ -49,6 +69,7 @@ export function mentions(idx: NameIndex, text: string): Array<{ key: string; at:
       if (at < 0) break;
       from = at + n.text.length;
       if (taken.slice(at, at + n.text.length).some(Boolean)) continue;
+      if (n.text.length === 1 && !nameCanStand(text, at)) continue;
       for (let i = at; i < at + n.text.length; i++) taken[i] = true;
       out.push({ key: n.key, at });
     }

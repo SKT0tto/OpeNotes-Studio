@@ -26,3 +26,12 @@
 .hk-tree .check input { margin-top: 3px; }
 .main > .wizard { padding: 16px; max-width: 1100px; }
 .modal[data-testid="wizard-modal"] { width: min(1000px, 96vw); }
+/* GBP review: a scroll box of its own (hundreds of rows), fixed columns so nothing pushes the dialog wider */
+.gbp-review .gbp-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.gbp-review .tbl { table-layout: fixed; margin: 0; }
+.gbp-review .tbl th { position: sticky; top: 0; background: var(--bg-2); z-index: 1; }
+.gbp-review .tbl td { overflow-wrap: anywhere; }
+.gbp-review .tbl select, .gbp-review .tbl input.text { width: 100%; min-width: 0; }
+.gbp-review .tbl tr.skipped td { color: var(--text-2); }
+.gbp-review col.src { width: 22%; } .gbp-review col.chr { width: 14%; } .gbp-review col.cos { width: 14%; } .gbp-review col.id { width: 18%; }
+.gbp-review col.conf { width: 7%; } .gbp-review col.ev { width: 20%; } .gbp-review col.skip { width: 5%; }

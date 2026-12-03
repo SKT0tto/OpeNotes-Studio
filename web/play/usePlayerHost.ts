@@ -38,6 +38,8 @@ export function usePlayerHost(health: Health, project: Project | null, initKey: 
   const [status, setStatus] = useState('初始化…');
   const [error, setError] = useState<string | null>(null);
   const [reloadError, setReloadError] = useState<string | null>(null);
+  /** Models drawn as stand-ins (Cubism 2 without live2d.min.js): a note beside the stage, never over it. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [info, setInfo] = useState<PlayInfo>(EMPTY);
@@ -72,6 +74,7 @@ export function usePlayerHost(health: Health, project: Project | null, initKey: 
     let hiddenUi: RenderState['ui'] | null = null;
     let unsubscribe: (() => void) | null = null;
     let unsubscribeSlow: (() => void) | null = null;
+    let unsubscribeMissing: (() => void) | null = null;
     let removeRestore: (() => void) | null = null;
     let unsubscribeVoice: (() => void) | null = null;
     const audio = new AudioEngine();
@@ -97,6 +100,12 @@ export function usePlayerHost(health: Health, project: Project | null, initKey: 
       };
       dialog = new DialogBox(el, colorOf);
       stage = new Stage(app, library, aspect);
+      const lib = library;
+      const showMissing = () => {
+        const names = [...new Set(lib.unavailableModels().map((m) => lib.nameOf(m.id)))];
+        setNotice(names.length > 0 ? `${names.join('、')}：缺 Cubism 2 运行时 live2d.min.js，暂以占位显示。请在「导入素材」里选择你自己的 live2d.min.js。` : null);
+      };
+      unsubscribeMissing = library.onUnavailable(showMissing);
       const lines = () => {
         const p = playerRef.current;
         if (!p) return [];
@@ -176,6 +185,7 @@ export function usePlayerHost(health: Health, project: Project | null, initKey: 
       setStatus('就绪');
     })().catch((e: Error) => {
       if (!dead) {
+        console.error('[player] failed to start', e);
         setError(e.message);
         setStatus('失败');
       }
@@ -189,6 +199,7 @@ export function usePlayerHost(health: Health, project: Project | null, initKey: 
       registerDebugApp(null);
       unsubscribe?.();
       unsubscribeSlow?.();
+      unsubscribeMissing?.();
       unsubscribeVoice?.();
       player?.dispose();
       playerRef.current = null;
@@ -292,7 +303,7 @@ export function usePlayerHost(health: Health, project: Project | null, initKey: 
   }, []);
   const advance = useCallback(() => playerRef.current?.advance(), []);
 
-  return { hostRef: host, playerRef, compiled, status, error, reloadError, ready, playing, info, auto, setAuto, toggle, seek, advance };
+  return { hostRef: host, playerRef, compiled, status, error, notice, reloadError, ready, playing, info, auto, setAuto, toggle, seek, advance };
 }
 
 /** A grab taken while a scene is still being entered is black. */

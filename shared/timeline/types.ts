@@ -205,7 +205,7 @@ export interface CompiledScene {
   cameraSystem?: 'travel';
   /** Travel scenes only: the data evaluate needs to derive the background pose, the compact stage and the depth of field (version 8). */
   travel?: {
-    version: 12;
+    version: 13;
     aspect: number;
     stage: StageMap;
     bg: TravelBgModel;

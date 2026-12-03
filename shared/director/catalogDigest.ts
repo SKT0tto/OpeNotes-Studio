@@ -4,6 +4,7 @@ import { depthNameOf, slotNameOf } from './vocab';
 import { lookup, modelLabel, rankBackgrounds, selectable, type DirectorCatalog } from './resources';
 import { bandText, isUnknownLabel } from './bandFit';
 import { autoSelectable, bgCategoryOf } from './bgCategory';
+import { gesturePool } from '../timeline/motionMap';
 
 const roleWord = (r: string | null) => r ?? '—';
 
@@ -91,7 +92,9 @@ export function actorResources(cat: DirectorCatalog, castId: string, characterKe
     role: c?.role ?? null,
     modelId,
     mode: m.mode,
-    motions: motionFamilies(m),
+    // only what the director's validation accepts (no sing / sleep / nnf duplicates of Girls Band Party models): offering more
+    // just makes the model pick names that are then swapped for something else
+    motions: gesturePool(m.motions),
     expressions: m.mode === 'live' ? [] : m.expressions.map((e) => e.name),
     outfits: (L.modelsOf.get(characterKey) ?? []).filter((x) => selectable(x) && x.id !== modelId).map((x) => ({ modelId: x.id, label: modelLabel(x) })),
   };

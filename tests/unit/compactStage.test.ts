@@ -26,7 +26,12 @@ describe('compact stage', () => {
   });
 
   it('neighbours with a canonical gap stand exactly one pitch apart; wide gaps do not widen it', () => {
-    expect(stageX(m, 0) - stageX(m, -0.25)).toBeCloseTo(150 * (0.25 / 0.3), 9);
+    // the named slots around the centre are 0.25 apart: still next to each other, one full pitch (the 0.83 pitch they had squeezed faces together)
+    expect(stageX(m, 0) - stageX(m, -0.25)).toBeCloseTo(150, 9);
+    expect(stageX(m, 0.25) - stageX(m, 0)).toBeCloseTo(150, 9);
+    // only a closer, hand-dragged gap brings two people nearer (never below half a pitch)
+    const close = buildStageMap([0, 0.1], 150, 1000);
+    expect(close.xs[1]! - close.xs[0]!).toBeCloseTo(150 * 0.5, 9);
     expect(stageX(m, 0.9) - stageX(m, 0.25)).toBeCloseTo(150, 9);
     const wide = buildStageMap([-1, -0.3, 0.3, 1], 150, 1000);
     expect(wide.xs[1]! - wide.xs[0]!).toBeCloseTo(150, 9);

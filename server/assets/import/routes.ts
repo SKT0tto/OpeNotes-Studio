@@ -81,8 +81,9 @@ export function importRoutes(deps: ImportDeps): Router {
     for (const j of [...jobs.values()]) if (j.status !== 'running' && Date.now() - j.at > SESSION_TTL_MS) jobs.delete(j.id);
   };
 
-  const planOptions = async (job: Job, ids?: Record<string, string>, packageName?: string): Promise<PlanOptions> => ({
+  const planOptions = async (job: Job, ids?: Record<string, string>, packageName?: string, skip?: string[]): Promise<PlanOptions> => ({
     assetRoot: config.assetRoot,
+    ...(skip ? { skip } : {}),
     labelled: await deps.labelled(),
     cardNames: await deps.cardNames(),
     ...(ids ? { ids } : {}),
@@ -113,9 +114,9 @@ export function importRoutes(deps: ImportDeps): Router {
     return job;
   };
 
-  const replan = async (job: Job, s: Session, ids?: Record<string, string>): Promise<PreparedPlan> => {
+  const replan = async (job: Job, s: Session, ids?: Record<string, string>, skip?: string[]): Promise<PreparedPlan> => {
     job.phase = '分析';
-    const prepared = await buildPlan(s.srcRoot, s.id, s.source, await planOptions(job, ids, s.packageName));
+    const prepared = await buildPlan(s.srcRoot, s.id, s.source, await planOptions(job, ids, s.packageName, skip));
     s.at = Date.now();
     job.plan = prepared.plan;
     return prepared;
@@ -336,7 +337,7 @@ export function importRoutes(deps: ImportDeps): Router {
     res.json({ ok: true });
   });
 
-  const Body = z.object({ planId: z.string(), ids: z.record(z.string(), z.string()).optional(), overwrite: z.boolean().optional() });
+  const Body = z.object({ planId: z.string(), ids: z.record(z.string(), z.string()).optional(), skip: z.array(z.string()).optional(), overwrite: z.boolean().optional() });
 
   r.post('/api/import/plan', express.json(), (req, res) => {
     const b = Body.safeParse(req.body);
@@ -345,8 +346,8 @@ export function importRoutes(deps: ImportDeps): Router {
       res.status(404).json({ error: '导入会话已过期，请重新选择' });
       return;
     }
-    const ids = b.data.ids;
-    res.json({ jobId: startJob('plan', async (job) => void (await replan(job, s, ids))).id });
+    const { ids, skip } = b.data;
+    res.json({ jobId: startJob('plan', async (job) => void (await replan(job, s, ids, skip))).id });
   });
 
   r.post('/api/import/run', express.json(), (req, res) => {
@@ -361,10 +362,10 @@ export function importRoutes(deps: ImportDeps): Router {
       return;
     }
     running = true;
-    const { ids, overwrite } = b.data;
+    const { ids, skip, overwrite } = b.data;
     const job = startJob('run', async (j) => {
       try {
-        const prepared = await replan(j, s, ids);
+        const prepared = await replan(j, s, ids, skip);
         const problems = prepared.plan.pack?.problems ?? [];
         if (problems.length > 0) throw new Error(`素材包描述文件校验未通过（${problems.length} 项），已拒绝导入：${problems[0]}`);
         j.phase = '写入';

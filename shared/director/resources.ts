@@ -1,5 +1,6 @@
 /** Lookups on the asset catalog used by the director: only ids that exist are ever accepted or written. */
 import { costumeLabel } from '../catalog/costume';
+import { isDirectorGbpOutfit } from '../catalog/gbp';
 import type { BackgroundEntry, Catalog, ModelEntry } from '../schema/assets';
 
 export type DirectorCatalog = Pick<Catalog, 'models' | 'backgrounds' | 'characters' | 'bands' | 'audio'> & Partial<Pick<Catalog, 'labelRules'>>;
@@ -29,8 +30,9 @@ export function lookup(cat: DirectorCatalog): Lookup {
 }
 
 /** Costumes the AI may pick: drop `_low` twins, stills and (unless asked) live-mode models. */
+/** Outfits the director may choose: full quality, not a still, the right mode, and (Girls Band Party) an everyday outfit only. */
 export const selectable = (m: ModelEntry, opts: { live?: boolean } = {}): boolean =>
-  m.quality !== 'low' && !m.still && (opts.live ? m.mode === 'live' : m.mode === 'adv');
+  m.quality !== 'low' && !m.still && (opts.live ? m.mode === 'live' : m.mode === 'adv') && isDirectorGbpOutfit(m.id);
 
 /** Deterministic default outfit of a character: casual (spring first), no glasses variant, lowest id. */
 export function defaultModel(L: Lookup, characterKey: string, opts: { live?: boolean } = {}): ModelEntry | null {

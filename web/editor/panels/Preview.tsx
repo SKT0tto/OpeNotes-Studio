@@ -24,7 +24,7 @@ const OVERLAYS: Array<['safe' | 'thirds' | 'eyeLine', string, string]> = [
 ];
 
 export function Preview({ host, project, catalog }: { host: Host; project: Project; catalog: CompactCatalog | null }) {
-  const { ready, playing, info, toggle, seek, advance, auto, setAuto, playerRef, hostRef, error, status, compiled } = host;
+  const { ready, playing, info, toggle, seek, advance, auto, setAuto, playerRef, hostRef, error, notice, status, compiled } = host;
   const empty = project.scenes.length === 0;
   const tool = useUi((s) => s.tool);
   const overlays = useUi((s) => s.overlays);
@@ -74,6 +74,7 @@ export function Preview({ host, project, catalog }: { host: Host; project: Proje
           </>
         )}
       </div>
+      {notice && !error && <p className="stage-note" data-testid="stage-note" title={notice}>⚠ {notice}</p>}
       <AspectBox className="viewport" frameClassName="stage-frame" frameTestId="stage-frame" aspect={EDITOR_ASPECT}>
         <div className="play-stage" ref={hostRef} data-testid="play-stage" />
         {ready && !empty && <StageOverlay host={host} project={project} compiled={compiled} />}

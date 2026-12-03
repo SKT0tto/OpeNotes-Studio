@@ -111,7 +111,7 @@ describe('every option combination sends exactly what main sent', () => {
         n++;
       }
     expect(n).toBe(2 * 3 * 2 * 2 * 2 * 2 * 2 * 2);
-  });
+  }, 30_000); // 192 combinations run the real request builders: about 4-5 s alone, more under a full parallel run
   it('「换一版」 is the same request plus refresh:true as its last key, for one scene, all scenes, several scenes', async () => {
     const f = fakeApi();
     await useDirectorRun.getState().run(false, { refresh: true }, env, f.api);

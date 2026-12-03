@@ -73,7 +73,8 @@ describe('buildCatalog (fixture library)', () => {
     expect(tomori).toMatchObject({ name: '高松灯', bandName: 'MyGO!!!!!', role: 'Vo.', color: '#77BBDD', isSub: false });
     expect(tomori.modelIds).toEqual(['001_casual_spring_01', '001_live-mode_live_01']);
     expect(cat.characters.find((c) => c.key === 'sub_bota')).toMatchObject({ bandName: '配角 / NPC', isSub: true, name: 'bota' });
-    expect(cat.bands).toHaveLength(5);
+    // only bands with a member in the library (the fixture holds MyGO!!!!! models only)
+    expect(cat.bands.map((b) => b.key)).toEqual(['mygo']);
 
     const bg = cat.backgrounds.find((b) => b.id === '1')!;
     expect(bg).toMatchObject({ name: 'RiNG 咖啡厅 · 夜间', time: '夜间', width: 2048, height: 1119 });

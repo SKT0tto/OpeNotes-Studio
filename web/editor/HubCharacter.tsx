@@ -115,7 +115,7 @@ export function HubCharacter({ health, modelId, placement, onPlacement, onPick, 
       if (dead) return void app.destroy(true, { children: true });
       app.canvas.setAttribute('aria-hidden', 'true');
       el.appendChild(app.canvas);
-      const a = await Live2DActor.load(rt, { id: `hub:${modelId}`, modelUrl: entry.url, signs: saved ?? NEUTRAL_SIGNS, ticker: app.ticker });
+      const a = await Live2DActor.load(rt, { id: `hub:${modelId}`, modelUrl: entry.url, legacy: entry.legacy === true, signs: saved ?? NEUTRAL_SIGNS, ticker: app.ticker });
       if (dead) return void a.destroy();
       actor = a;
       a.model.alpha = 0;

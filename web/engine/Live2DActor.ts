@@ -3,10 +3,79 @@ import type { CubismInternalModel, Live2DModel } from 'untitled-pixi-live2d-engi
 import type { AxisSigns } from '@shared/schema/calibration';
 import { ParamOverride, type ParamAccess } from './ParamOverride';
 import { idleNameOf } from '@shared/timeline/motionMap';
-import type { ensureRuntime } from './runtime';
+import { STAGE_PARAM_IDS, legacyParamId, legacyParamRange } from '@shared/catalog/cubism2';
+import { ensureLegacyRuntime, type EngineRuntime } from './runtime';
 import { installFastGlState } from './fastGlState';
 
-type Runtime = Awaited<ReturnType<typeof ensureRuntime>>;
+type Runtime = EngineRuntime;
+
+/** The Cubism 2 core model calls we use (Live2DModelWebGL). */
+interface LegacyCore {
+  getParamIndex(id: string): number;
+  getParamFloat(i: number): number;
+  setParamFloat(i: number, v: number): unknown;
+}
+/** The Cubism 2 internal model calls we use. */
+interface LegacyInternal {
+  drawDataCount: number;
+  getDrawableVertices(i: number): Float32Array;
+  coreModel: { update(): void; drawParamWebGL: { gl?: unknown } };
+  updateWebGLContext(gl: WebGLRenderingContext, glContextID: number): void;
+}
+
+/**
+ * The Cubism 2 core prepares its shaders inside `update()`, so a model must have a GL context before anything updates it ahead of
+ * its first frame (the calibration probe, the stage's settle). It gets this small off-screen one; the engine switches the model to the stage's context
+ * on its first draw (`renderLive2D` sees a different gl).
+ */
+let probeGl: WebGLRenderingContext | null = null;
+function legacyProbeContext(im: LegacyInternal): void {
+  if (im.coreModel.drawParamWebGL.gl) return;
+  probeGl ??= document.createElement('canvas').getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: false });
+  if (!probeGl) throw new Error('无法创建 WebGL 上下文（Cubism 2 模型校准需要）');
+  im.updateWebGLContext(probeGl, -1);
+}
+
+/** Parameter table + access of one model, for either runtime. */
+interface CoreAccess {
+  params: ParamInfo[];
+  get(i: number): number;
+  set(i: number, v: number): void;
+}
+
+/** Cubism 3+: every parameter of the model, read from the Core. */
+function modernAccess(core: CubismInternalModel['coreModel']): CoreAccess {
+  const ids = (core as unknown as CoreInternals)._model.parameters.ids;
+  return {
+    params: ids.map((pid, index) => ({
+      id: pid,
+      index,
+      min: core.getParameterMinimumValue(index),
+      max: core.getParameterMaximumValue(index),
+      default: core.getParameterDefaultValue(index),
+    })),
+    get: (i) => core.getParameterValueByIndex(i),
+    set: (i, v) => core.setParameterValueByIndex(i, v),
+  };
+}
+
+/**
+ * Cubism 2: the Core neither lists parameters nor reports their ranges, so a legacy actor exposes the parameters the stage drives,
+ * under their Cubism 3 ids (`ParamAngleX`), mapped to the Cubism 2 ones (`PARAM_ANGLE_X`) with the standard ranges.
+ */
+function legacyAccess(core: LegacyCore): CoreAccess {
+  const native: number[] = [];
+  const params: ParamInfo[] = [];
+  for (const id of STAGE_PARAM_IDS) {
+    const lid = legacyParamId(id);
+    const n = core.getParamIndex(lid);
+    if (n < 0) continue;
+    const r = legacyParamRange(lid);
+    native.push(n);
+    params.push({ id, index: params.length, min: r.min, max: r.max, default: r.default });
+  }
+  return { params, get: (i) => core.getParamFloat(native[i]!), set: (i, v) => void core.setParamFloat(native[i]!, v) };
+}
 
 export interface ParamInfo {
   id: string;
@@ -31,6 +100,8 @@ export interface ActorOptions {
   /** Stable id used by debug hooks. */
   id: string;
   modelUrl: string;
+  /** Cubism 2 model (`ModelEntry.legacy`): loaded with the legacy runtime. */
+  legacy?: boolean;
   signs?: AxisSigns;
   ticker?: Ticker;
 }
@@ -47,6 +118,9 @@ export class Live2DActor {
   readonly internal: CubismInternalModel;
   readonly override: ParamOverride;
   readonly params: ParamInfo[];
+  /** Cubism 2 model (Girls Band Party). */
+  readonly legacy: boolean;
+  private readonly access: CoreAccess;
   private readonly indexById = new Map<string, number>();
   /** Parameter values captured right before the core model update: motion + expression + override + physics. */
   private readonly applied: Float64Array;
@@ -69,31 +143,29 @@ export class Live2DActor {
     this.model = model;
     this.internal = model.internalModel as CubismInternalModel;
     const core = this.internal.coreModel;
-    const ids = (core as unknown as CoreInternals)._model.parameters.ids;
-    this.params = ids.map((pid, index) => ({
-      id: pid,
-      index,
-      min: core.getParameterMinimumValue(index),
-      max: core.getParameterMaximumValue(index),
-      default: core.getParameterDefaultValue(index),
-    }));
+    this.legacy = typeof (core as unknown as Partial<LegacyCore>).getParamFloat === 'function';
+    this.access = this.legacy ? legacyAccess(core as unknown as LegacyCore) : modernAccess(core);
+    if (this.legacy) legacyProbeContext(this.internal as unknown as LegacyInternal);
+    this.params = this.access.params;
     this.params.forEach((p) => this.indexById.set(p.id, p.index));
     this.mouthIndex = this.indexById.get('ParamMouthOpenY') ?? -1;
     this.applied = new Float64Array(this.params.length);
 
     const access: ParamAccess = {
       indexOf: (pid) => this.indexById.get(pid) ?? -1,
-      get: (i) => core.getParameterValueByIndex(i),
-      set: (i, v) => core.setParameterValueByIndex(i, v),
+      get: (i) => this.access.get(i),
+      set: (i, v) => this.access.set(i, v),
       min: (i) => this.params[i]!.min,
       max: (i) => this.params[i]!.max,
     };
     this.override = new ParamOverride(access, signs);
     this.hook();
-    installFastGlState(this.internal);
+    // the GL-state shortcut is written against the Cubism 3+ renderer; Cubism 2 models keep the engine's own save / restore
+    if (!this.legacy) installFastGlState(this.internal);
   }
 
-  static async load(rt: Runtime, opts: ActorOptions): Promise<Live2DActor> {
+  static async load(modernRt: Runtime, opts: ActorOptions): Promise<Live2DActor> {
+    const rt = opts.legacy ? await ensureLegacyRuntime() : modernRt;
     const model = await rt.Live2DModel.from(opts.modelUrl, {
       autoFocus: false,
       autoHitTest: false,
@@ -111,7 +183,6 @@ export class Live2DActor {
    */
   private hook(): void {
     const im = this.internal;
-    const core = im.coreModel;
     const update = im.update.bind(im);
     im.update = (dt, now) => {
       this.lastNow = now;
@@ -124,7 +195,7 @@ export class Live2DActor {
       this.applyMouth();
     };
     im.on('beforeModelUpdate', () => {
-      for (let i = 0; i < this.applied.length; i++) this.applied[i] = core.getParameterValueByIndex(i);
+      for (let i = 0; i < this.applied.length; i++) this.applied[i] = this.access.get(i);
     });
   }
 
@@ -148,8 +219,7 @@ export class Live2DActor {
   private applyMouth(): void {
     if (this.mouth <= 0 || this.mouthIndex < 0) return;
     const p = this.params[this.mouthIndex]!;
-    const core = this.internal.coreModel;
-    core.setParameterValueByIndex(this.mouthIndex, Math.max(core.getParameterValueByIndex(this.mouthIndex), p.min + (p.max - p.min) * this.mouth));
+    this.access.set(this.mouthIndex, Math.max(this.access.get(this.mouthIndex), p.min + (p.max - p.min) * this.mouth));
   }
 
   /**
@@ -158,6 +228,10 @@ export class Live2DActor {
    * on the next rendered frame and the hair / clothes would jump.
    */
   settle(seconds: number, stepMs = 33): void {
+    if (this.legacy) {
+      this.dropPendingTime(); // see updateHidden: a Cubism 2 model is only ever advanced inside its draw
+      return;
+    }
     for (let t = 0; t < seconds * 1000; t += stepMs) {
       this.model.update(stepMs);
       this.updateHidden();
@@ -171,6 +245,13 @@ export class Live2DActor {
   updateHidden(): void {
     const dt = this.model.deltaTime;
     if (dt === 0) return;
+    if (this.legacy) {
+      // A Cubism 2 core update also prepares the clipping masks on the GPU. Run outside a draw it leaves the stage's GL context in a
+      // state that Pixi cannot repair (`renderer.resetState()` does not help): from then on every filtered actor, Cubism 5 included,
+      // draws nothing. A hidden Cubism 2 actor therefore stands still and drops the time instead of catching up later in one step.
+      this.model.deltaTime = 0;
+      return;
+    }
     this.model.deltaTime = 0;
     this.internal.update(dt, this.model.elapsedTime);
   }
@@ -214,7 +295,7 @@ export class Live2DActor {
   /** Motion + saved-state value (what the parameter returns to once the overlay is zero). */
   baseValue(id: string): number | null {
     const i = this.indexById.get(id);
-    return i === undefined ? null : this.internal.coreModel.getParameterValueByIndex(i);
+    return i === undefined ? null : this.access.get(i);
   }
 
   hasParam(id: string): boolean {
@@ -232,7 +313,8 @@ export class Live2DActor {
   }
 
   get expressionNames(): string[] {
-    return (this.internal.motionManager.expressionManager?.definitions ?? []).map((d) => (d as { Name: string }).Name);
+    // Cubism 3+ definitions say `Name`, Cubism 2 ones `name`
+    return (this.internal.motionManager.expressionManager?.definitions ?? []).map((d) => (d as { Name?: string; name?: string }).Name ?? (d as { name?: string }).name ?? '');
   }
 
   /** The motion that returns after a one-shot motion finishes (looped). */
@@ -255,7 +337,8 @@ export class Live2DActor {
       const mm = this.internal.motionManager;
       const motion = await mm.loadMotion(name, 0);
       if (token !== this.motionToken) return false;
-      if (motion) {
+      // Cubism 2 motions cannot start part-way (no offset): a seek into a GBP motion starts it from the beginning
+      if (motion && typeof motion.setOffsetTime === 'function') {
         const offset = Math.max(0, opts.offset ?? 0);
         const cycle = loop ? motion.getLoopDuration() : motion.getDuration();
         motion.setOffsetTime(cycle > 0 ? (loop ? offset % cycle : Math.min(offset, cycle)) : 0);
@@ -305,14 +388,61 @@ export class Live2DActor {
    * identity is compared by the library (staleModelIds).
    */
   heapToken(): ArrayBufferLike | null {
+    if (this.legacy) return null; // the Cubism 2 runtime has its own memory: never stale
     const m = (this.internal.coreModel as unknown as CoreInternals)._model;
     return m.drawables?.vertexPositions?.[0]?.buffer ?? m.parameters.values?.buffer ?? null;
   }
 
+  /** Read one driven parameter (index into `params`), for either runtime. */
+  paramValue(i: number): number {
+    return this.access.get(i);
+  }
+
+  /** Write one driven parameter (index into `params`), for either runtime. */
+  setParamValue(i: number, v: number): void {
+    this.access.set(i, v);
+  }
+
+  /**
+   * Run the core update now and read every drawable's vertices (model-local pixels) with its visibility: for the calibration probe.
+   * Cubism 2 exposes no per-drawable visibility, so every drawable with vertices counts as visible there.
+   */
+  probePose(): { pose: Float32Array[]; visible: boolean[] } {
+    const pose: Float32Array[] = [];
+    const visible: boolean[] = [];
+    if (this.legacy) {
+      const im = this.internal as unknown as LegacyInternal;
+      im.coreModel.update();
+      for (let i = 0; i < im.drawDataCount; i++) {
+        const v = im.getDrawableVertices(i);
+        pose.push(v);
+        visible.push(v.length > 0);
+      }
+      return { pose, visible };
+    }
+    const im = this.internal;
+    const core = im.coreModel;
+    core.update();
+    const n = core.getDrawableCount();
+    for (let i = 0; i < n; i++) {
+      pose.push(im.getDrawableVertices(i));
+      visible.push(core.getDrawableDynamicFlagIsVisible(i) && core.getDrawableOpacity(i) > 0.02 && pose[i]!.length > 0);
+    }
+    return { pose, visible };
+  }
+
   /** Sampled sum of the Core's output vertices: changes whenever the model's rendered shape changes (debug / tests). */
   vertexHash(): number {
-    const core = this.internal.coreModel;
     let h = 0;
+    if (this.legacy) {
+      const im = this.internal as unknown as LegacyInternal;
+      for (let d = 0; d < im.drawDataCount; d += 3) {
+        const v = im.getDrawableVertices(d);
+        for (let i = 0; i < v.length; i += 7) h += v[i]!;
+      }
+      return h;
+    }
+    const core = this.internal.coreModel;
     const n = core.getDrawableCount();
     for (let d = 0; d < n; d += 3) {
       const v = core.getDrawableVertices(d);

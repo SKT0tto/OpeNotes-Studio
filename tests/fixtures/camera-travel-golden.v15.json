@@ -1,0 +1,26 @@
+{
+  "demo": {
+    "compiled": "c8d7edecde4a0f6caee44da3801417db878910cc",
+    "frames": "44ede86ebcad4729a0c23bcb45d0d2ebab9dffaa"
+  },
+  "aiA": {
+    "compiled": "76914a5d0dccca0403dce06d41dbf7d65bb756e3",
+    "frames": "c90763ac589c1e08ad0ef99ac5a0c1ad607806c6"
+  },
+  "aiB": {
+    "compiled": "5466bbc3d53a8e5d738613ac43fb7ec0947ddb5b",
+    "frames": "e883f6002da30e3f1c340b6d6895ec08e2161ceb"
+  },
+  "aiC": {
+    "compiled": "11e7bc46358f4d7652716fcdce7ae7c3bf1f7e66",
+    "frames": "e8b2f51953e38adcd7573f7cd31ba28c516709d9"
+  },
+  "rule": {
+    "compiled": "1044ca8c870aaea7cc684e3ee5be7073f346f459",
+    "frames": "e4b83a4d1939e9d09441f757e6796e8f8eb18e20"
+  },
+  "sideways": {
+    "compiled": "806ff3a7d427f545e89b8f3e37de78649edc6a5d",
+    "frames": "b5de418f00f6c222e07571888a16958d9bd81a3d"
+  }
+}

@@ -1,8 +1,10 @@
 export interface CoreState {
   licenseAccepted: boolean; licenseUrl: string; downloadPageUrl: string; officialUrl: string; cubismCoreUrl: string; local: boolean; localFileExists: boolean;
 }
+export interface GbpMatch { characterKey: string | null; costume: string; id: string | null; confidence: 'high' | 'medium' | 'low' | 'none'; daily: boolean; evidence: string[] }
+export interface LegacyCoreState { installed: boolean; url: string; licenseAccepted: boolean; licenseUrl: string }
 export interface PlanModel {
-  id: string; src: string; status: string; idGuessed: boolean; files: number; bytes: number; motions: number; expressions: number; textures: number;
+  id: string; src: string; status: string; idGuessed: boolean; legacy: boolean; match: GbpMatch | null; files: number; bytes: number; motions: number; expressions: number; textures: number;
   normalized: boolean; mocVersion: number | null; warnings: string[]; errors: string[];
 }
 export interface PlanBackground { id: string; src: string; status: string; bytes: number; width: number | null; height: number | null; labelled: boolean; message?: string }
@@ -80,8 +82,10 @@ export const cancelJob = (jobId: string) => call<{ ok: boolean }>(`/api/import/j
 
 export const scanImport = (path: string) => startJob('/api/import/scan', json('POST', { path }));
 export const uploadImport = (file: File) => startJob('/api/import/upload', { method: 'POST', body: file, headers: { 'x-filename': encodeURIComponent(file.name), 'content-type': 'application/octet-stream' } });
-export const replanImport = (planId: string, ids: Record<string, string>) => startJob('/api/import/plan', json('POST', { planId, ids }));
-export const runImport = (planId: string, ids: Record<string, string>, overwrite: boolean) => startJob('/api/import/run', json('POST', { planId, ids, overwrite }));
+export const replanImport = (planId: string, ids: Record<string, string>, skip: string[] = []) => startJob('/api/import/plan', json('POST', { planId, ids, skip }));
+export const runImport = (planId: string, ids: Record<string, string>, overwrite: boolean, skip: string[] = []) => startJob('/api/import/run', json('POST', { planId, ids, overwrite, skip }));
+export const getLegacyCore = () => call<LegacyCoreState>('/api/setup/legacy-core');
+export const uploadLegacyCore = (file: File) => call<LegacyCoreState>('/api/setup/legacy-core/upload', { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' } });
 export const uploadBackground = (blob: Blob, filename: string) =>
   call<{ id: string; status: 'new' | 'duplicate'; name: string; width: number; height: number }>('/api/import/background', { method: 'POST', body: blob, headers: { 'x-filename': encodeURIComponent(filename), 'content-type': 'image/png' } });
 export const deleteUploadedBackground = (id: string) => call<{ ok: boolean }>(`/api/import/background/${encodeURIComponent(id)}`, { method: 'DELETE' });

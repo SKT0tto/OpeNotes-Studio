@@ -649,6 +649,12 @@ function compileScene(project: Project, scene: Scene, index: number, st: SceneTi
     return { pose, shifts, hide, moveLimits };
   };
   const poseOf = (type: ShotType, ids: string[], t: number, v: StyleValues): CameraPose => poseFull(type, ids, t, v).pose;
+  /** The moment the last walk that starts in [from, to) ends (capped at `to`), or `from` when nobody walks then. */
+  const walksEndIn = (from: number, to: number): number => {
+    let t = from;
+    for (const w of works) for (const k of w.position) if (k.at >= from - 1e-9 && k.at < to) t = Math.max(t, Math.min(to - 1e-6, k.at + k.duration));
+    return t;
+  };
   /** Per-actor screen arrangement keys of a shot (multi-person layout, bystanders hidden by the edge rule). */
   const shiftKeys = new Map<string, { x: NumKey[]; y: NumKey[]; s: NumKey[]; z: NumKey[]; vis: NumKey[] }>(works.map((w) => [w.castId, { x: [], y: [], s: [], z: [], vis: [] }]));
   /** Travel moves: visibility changes that happen during a camera move (resolved against the real picture once the scene is assembled). */
@@ -815,7 +821,10 @@ function compileScene(project: Project, scene: Scene, index: number, st: SceneTi
     beats.push(cb);
     let travelBeat: CompiledBeat['camTravel'] | undefined;
     if (!held) {
-      const solved = poseFull(type, shotIds, bt.start, v, beat.shot.insertBox, beat.shot.move);
+      // Travel: someone who walks during this beat is framed where the walk ends (the camera waits there), not where it starts, so a
+      // person who enters and steps in on the same line is not left half out of the picture once they stop. Classic stays as it was.
+      const frameAt = travel ? walksEndIn(bt.start, bt.end) : bt.start;
+      const solved = poseFull(type, shotIds, frameAt, v, beat.shot.insertBox, beat.shot.move);
       const base = solved.pose;
       const { from, to } = cameraMove(base, beat.shot.move, bg, solved.moveLimits ? { ...v.framing, ...solved.moveLimits } : v.framing, ctx.aspect ?? 16 / 9);
       if (travel && (beat.shot.move === 'pan' || beat.shot.move === 'track')) {
@@ -1065,7 +1074,7 @@ function compileScene(project: Project, scene: Scene, index: number, st: SceneTi
       ? {
           cameraSystem: 'travel' as const,
           travel: {
-            version: 12 as const, aspect: asp, stage, bg: { sigma: tv.parallaxSigma, scale: tv.bgScale, zoomMax: tv.bgZoomMax, ref: travelRef },
+            version: 13 as const, aspect: asp, stage, bg: { sigma: tv.parallaxSigma, scale: tv.bgScale, zoomMax: tv.bgZoomMax, ref: travelRef },
             focusHead: clipOverlaps(focusHead), dofManual: clipOverlaps(dofManual), dof: { mode: tv.dofMode, aperture: tv.aperture, depthSpan: tv.depthSpan },
           },
         }

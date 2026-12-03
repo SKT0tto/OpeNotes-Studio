@@ -19,9 +19,14 @@ export interface StageMap {
 
 /** The slot distance the AI vocabulary uses between neighbours (vocab.ts: about 0.25-0.3). */
 export const CANON_SLOT_GAP = 0.3;
+/**
+ * The smallest gap that still means "next to each other": the named slots around the centre (center_left / center / center_right) are 0.25
+ * apart, the outer ones 0.3. Both stand one full pitch apart; only a closer gap (a hand-dragged slot) brings two people nearer.
+ */
+export const NEIGHBOUR_SLOT_GAP = 0.25;
 
 /**
- * Used slots (deduplicated at 1e-3, sorted) -> neighbours `pitchWorld * clamp(gap / 0.3, 0.5, 1)` apart, the whole row centred on `centreX`.
+ * Used slots (deduplicated at 1e-3, sorted) -> neighbours `pitchWorld * clamp(gap / 0.25, 0.5, 1)` apart, the whole row centred on `centreX`.
  * A rank map rather than a linear squeeze: two people at far_left / far_right still stand one pitch apart.
  */
 export function buildStageMap(usedSlots: number[], pitchWorld: number, centreX: number): StageMap {
@@ -30,9 +35,9 @@ export function buildStageMap(usedSlots: number[], pitchWorld: number, centreX: 
   for (const s of sorted) if (slots.length === 0 || s - slots.at(-1)! > 1e-3) slots.push(s);
   if (slots.length === 0) slots.push(0);
   const raw = [0];
-  for (let i = 1; i < slots.length; i++) raw.push(raw[i - 1]! + pitchWorld * clamp((slots[i]! - slots[i - 1]!) / CANON_SLOT_GAP, 0.5, 1));
+  for (let i = 1; i < slots.length; i++) raw.push(raw[i - 1]! + pitchWorld * clamp((slots[i]! - slots[i - 1]!) / NEIGHBOUR_SLOT_GAP, 0.5, 1));
   const mid = raw.at(-1)! / 2;
-  return { slots, xs: raw.map((x) => centreX + x - mid), slope: pitchWorld / CANON_SLOT_GAP };
+  return { slots, xs: raw.map((x) => centreX + x - mid), slope: pitchWorld / NEIGHBOUR_SLOT_GAP };
 }
 
 /** World x of a slot (monotonic, continuous; linear extension with `slope` outside the used range). */

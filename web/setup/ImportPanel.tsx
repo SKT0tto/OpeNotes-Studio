@@ -4,14 +4,16 @@ import {
   type ImportPlan, type ImportResult, type ImportTarget, type JobState,
 } from './setupApi';
 import { useEffect } from 'react';
+import { GbpReview } from './GbpReview';
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n < 1024 * 1024 ? 2 : 1)} MB`;
-const STATUS: Record<string, string> = { new: '新增', duplicate: '已存在（相同）', conflict: '已存在（不同）', error: '错误', unrecognized: '无法识别' };
+const STATUS: Record<string, string> = { new: '新增', duplicate: '已存在（相同）', conflict: '已存在（不同）', error: '错误', unrecognized: '无法识别', skipped: '已跳过' };
 
 export function ImportPanel({ onChanged }: { onChanged: () => void }) {
   const [path, setPath] = useState('');
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [ids, setIds] = useState<Record<string, string>>({});
+  const [skip, setSkip] = useState<string[]>([]);
   const [overwrite, setOverwrite] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [prog, setProg] = useState<JobState | null>(null);
@@ -44,7 +46,19 @@ export function ImportPanel({ onChanged }: { onChanged: () => void }) {
   };
   const adopt = (p: ImportPlan) => {
     setPlan(p);
+    // the planner's skipped models (the user's choice, or the default for non-everyday GBP outfits) stay skipped on every re-plan
+    setSkip(p.models.filter((m) => m.status === 'skipped').map((m) => m.src));
     setResult(null);
+  };
+  const cleanIds = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim()));
+  /** GBP review confirmed: its rows replace any earlier ids of those models, then the import is re-planned. */
+  const confirmReview = (reviewIds: Record<string, string>, reviewSkip: string[]) => {
+    if (!plan) return;
+    const legacy = new Set(plan.models.filter((m) => m.legacy).map((m) => m.src));
+    const next = { ...Object.fromEntries(Object.entries(ids).filter(([k]) => !legacy.has(k))), ...reviewIds };
+    setIds(next);
+    setSkip(reviewSkip);
+    void guard('scan', () => replanImport(plan.planId, cleanIds(next), reviewSkip), (j) => adopt(j.plan!));
   };
   const importable = plan ? plan.models.filter((m) => m.status === 'new' || (overwrite && m.status === 'conflict')).length + plan.backgrounds.filter((b) => b.status === 'new' || (overwrite && b.status === 'conflict')).length : 0;
   const count = (s: string) => (plan ? plan.models.filter((m) => m.status === s).length + plan.backgrounds.filter((b) => b.status === s).length : 0);
@@ -90,13 +104,14 @@ export function ImportPanel({ onChanged }: { onChanged: () => void }) {
           )}
           {plan.media && <p className="hint" data-testid="plan-media">媒体文件 {plan.media.files}（新增 {plan.media.new}，相同 {plan.media.duplicate}，不同 {plan.media.conflict}）{plan.manifest ? ` · manifest.json：${plan.manifest}` : ''}</p>}
           {plan.warnings.map((w) => <p key={w} className="bad">{w}</p>)}
+          <GbpReview plan={plan} busy={busy !== null} onConfirm={confirmReview} />
           {plan.models.length > 0 && (
             <table className="tbl" data-testid="plan-models">
               <thead><tr><th>模型 id</th><th>状态</th><th>动作</th><th>表情</th><th>纹理</th><th>大小</th><th>备注</th></tr></thead>
               <tbody>
                 {plan.models.map((m) => (
                   <tr key={m.src} className={m.status}>
-                    <td>{m.idGuessed ? <input className="text" value={ids[m.src] ?? m.id} onChange={(e) => setIds({ ...ids, [m.src]: e.target.value })} aria-label={`id ${m.src}`} /> : m.id}</td>
+                    <td>{m.idGuessed && !m.legacy ? <input className="text" value={ids[m.src] ?? m.id} onChange={(e) => setIds({ ...ids, [m.src]: e.target.value })} aria-label={`id ${m.src}`} /> : m.id}</td>
                     <td>{STATUS[m.status]}</td><td>{m.motions}</td><td>{m.expressions}</td><td>{m.textures}</td><td>{mb(m.bytes)}</td>
                     <td className="hint">{m.normalized ? '已规范化 ' : ''}{[...m.errors, ...m.warnings].join('；')}</td>
                   </tr>
@@ -124,10 +139,10 @@ export function ImportPanel({ onChanged }: { onChanged: () => void }) {
             </details>
           )}
           <div className="row-actions">
-            {Object.values(ids).some((v) => v.trim()) && <button className="btn" disabled={busy !== null} onClick={() => void guard('scan', () => replanImport(plan.planId, Object.fromEntries(Object.entries(ids).filter(([, v]) => v.trim()))), (j) => adopt(j.plan!))} data-testid="import-replan">应用 id 并重新分析</button>}
+            {Object.values(ids).some((v) => v.trim()) && <button className="btn" disabled={busy !== null} onClick={() => void guard('scan', () => replanImport(plan.planId, cleanIds(ids), skip), (j) => adopt(j.plan!))} data-testid="import-replan">应用 id 并重新分析</button>}
             <label className="check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />覆盖“已存在但内容不同”的项</label>
-            <button className="btn primary" disabled={(importable === 0 && !plan.media?.new && plan.manifest !== 'new') || busy !== null || (plan.pack?.problems.length ?? 0) > 0} onClick={() => void guard('run', () => runImport(plan.planId, Object.fromEntries(Object.entries(ids).filter(([, v]) => v.trim())), overwrite), (j) => { setResult(j.result!); onChanged(); })} data-testid="import-run">导入 {importable} 项</button>
-            <button className="btn" onClick={() => { void cancelImport(plan.planId); setPlan(null); }}>取消</button>
+            <button className="btn primary" disabled={(importable === 0 && !plan.media?.new && plan.manifest !== 'new') || busy !== null || (plan.pack?.problems.length ?? 0) > 0} onClick={() => void guard('run', () => runImport(plan.planId, cleanIds(ids), overwrite, skip), (j) => { setResult(j.result!); onChanged(); })} data-testid="import-run">导入 {importable} 项</button>
+            <button className="btn" onClick={() => { void cancelImport(plan.planId); setPlan(null); setIds({}); setSkip([]); }}>取消</button>
           </div>
         </section>
       )}
@@ -141,7 +156,7 @@ export function ImportPanel({ onChanged }: { onChanged: () => void }) {
           {result.report.errors.length > 0 && <ul className="bad">{result.report.errors.map((e) => <li key={e.id}>{e.id}：{e.message}</li>)}</ul>}
           <div className="row-actions">
             <a className="btn primary" href="/assets" data-testid="open-assets">在资源浏览器中查看</a>
-            <button className="btn" onClick={() => { setPlan(null); setResult(null); setPath(''); }}>继续导入其他素材</button>
+            <button className="btn" onClick={() => { setPlan(null); setResult(null); setPath(''); setIds({}); setSkip([]); }}>继续导入其他素材</button>
           </div>
         </section>
       )}

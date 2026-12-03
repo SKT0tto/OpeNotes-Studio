@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { asTravelProject, digest, travelGoldenInputs } from './helpers/travelGoldenInputs';
 
 /**
- * Travel golden file v14 (travel output version 12, compile unchanged), recorded once with the rounded digest:
+ * Travel golden file v15 (travel output version 13), recorded once with the rounded digest:
+ * v15: a shot whose people walk during the beat is framed where the walk ends, not where it starts (a person who enters and steps in on the
+ * same line was left half out of the picture once they stopped). Only aiA-C (AI scenes with such walks) differ from v14.
+ * v14 (travel output version 12, compile unchanged):
  * v14: the director-quality work changes what the AI / rule director's direction looks like after validation (travel two-shots keep the model's pair
  * and only drop a partner who is not on stage; the intent labels follow the picture), not how a direction is compiled. Only the `rule` entry (the
  * rule-directed example novel) differs from v13; demo, aiA-C and sideways have the same digests.
@@ -33,13 +36,13 @@ import { asTravelProject, digest, travelGoldenInputs } from './helpers/travelGol
  * v4: the faithful phase-3 travel system plus the gap fixes: travel groups framed wide (head 0.23 of the frame), compact-stage pitch 2.0
  * heads and parallax sigma 1.2, hashed exceptions per transition class, a visible post-cut drift, durations spread by move size, and an mcu
  * every 4-5 lines in the rule director. (v3: structural move / cut rules, OutQuad, depth based blur, ms, post-cut drift.)
- * Written only with UPDATE_TRAVEL_GOLDEN=1, and recorded once for v14. When the travel look is changed on purpose again: add a new
- * `.v15.json`, raise CompiledScene.travel.version, and say why in the commit message. The classic golden is a different
+ * Written only with UPDATE_TRAVEL_GOLDEN=1, and recorded once for v15. When the travel look is changed on purpose again: add a new
+ * `.v16.json`, raise CompiledScene.travel.version, and say why in the commit message. The classic golden is a different
  * file and is never regenerated.
  */
-const GOLDEN_PATH = path.resolve('tests/fixtures/camera-travel-golden.v14.json');
+const GOLDEN_PATH = path.resolve('tests/fixtures/camera-travel-golden.v15.json');
 
-describe('travel camera golden v14', () => {
+describe('travel camera golden v15', () => {
   it('compiled output and evaluated frames match the recorded travel baseline', async () => {
     const inputs = await travelGoldenInputs();
     const got: Record<string, { compiled: string; frames: string }> = {};

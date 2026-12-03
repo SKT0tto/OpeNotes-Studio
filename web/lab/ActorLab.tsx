@@ -107,7 +107,7 @@ export function ActorLab({ health }: { health: Health }) {
       const rt = await ensureRuntime(health.cubismCoreUrl, health.cubismMemoryMB);
       const [me, saved] = await Promise.all([fetchModel(modelId), fetchCalibration(modelId)]);
       if (dead) return;
-      const actor = await Live2DActor.load(rt, { id: modelId, modelUrl: me.url, signs: saved ?? NEUTRAL_SIGNS, ticker: app.ticker });
+      const actor = await Live2DActor.load(rt, { id: modelId, modelUrl: me.url, legacy: me.legacy === true, signs: saved ?? NEUTRAL_SIGNS, ticker: app.ticker });
       if (dead) return void actor.destroy();
       app.stage.addChild(actor.model);
       await sleep(150); // let a frame run so the core has evaluated the pose

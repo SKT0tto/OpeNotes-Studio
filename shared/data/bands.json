@@ -1,5 +1,5 @@
 {
-  "_note": "Public setting facts. Formation x: -1 (stage left) .. +1 (right); depth: 0 front .. 1 back. Editable defaults.",
+  "_note": "Public setting facts. Formation x: -1 (stage left) .. +1 (right); depth: 0 front .. 1 back. Editable defaults. `provisional`: formation derived from the members' roles (vocalist centre front, drums back, others alternating left/right), not taken from an official source: 待校正.",
   "bands": [
     { "key": "mygo", "name": "MyGO!!!!!", "members": ["001", "002", "003", "004", "005"],
       "formation": [
@@ -25,6 +25,20 @@
       "formation": [
         { "key": "021", "x": -0.25, "depth": 0 }, { "key": "022", "x": 0.25, "depth": 0 },
         { "key": "023", "x": 0.55, "depth": 0.1 }, { "key": "024", "x": 0, "depth": 0.8 },
-        { "key": "025", "x": -0.8, "depth": 0.6 } ] }
+        { "key": "025", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "popipa", "name": "Poppin'Party", "members": ["g001", "g002", "g003", "g004", "g005"], "provisional": true,
+      "formation": [ { "key": "g001", "x": 0, "depth": 0 }, { "key": "g002", "x": -0.55, "depth": 0.1 }, { "key": "g003", "x": 0.55, "depth": 0.1 }, { "key": "g004", "x": 0, "depth": 0.8 }, { "key": "g005", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "afterglow", "name": "Afterglow", "members": ["g006", "g007", "g008", "g009", "g010"], "provisional": true,
+      "formation": [ { "key": "g006", "x": 0, "depth": 0 }, { "key": "g007", "x": -0.55, "depth": 0.1 }, { "key": "g008", "x": 0.55, "depth": 0.1 }, { "key": "g009", "x": 0, "depth": 0.8 }, { "key": "g010", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "pasupare", "name": "Pastel*Palettes", "members": ["g011", "g012", "g013", "g014", "g015"], "provisional": true,
+      "formation": [ { "key": "g011", "x": 0, "depth": 0 }, { "key": "g012", "x": -0.55, "depth": 0.1 }, { "key": "g013", "x": 0.55, "depth": 0.1 }, { "key": "g014", "x": 0, "depth": 0.8 }, { "key": "g015", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "roselia", "name": "Roselia", "members": ["g016", "g017", "g018", "g019", "g020"], "provisional": true,
+      "formation": [ { "key": "g016", "x": 0, "depth": 0 }, { "key": "g017", "x": -0.55, "depth": 0.1 }, { "key": "g018", "x": 0.55, "depth": 0.1 }, { "key": "g019", "x": 0, "depth": 0.8 }, { "key": "g020", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "hhw", "name": "Hello, Happy World!", "members": ["g021", "g022", "g023", "g024", "g025"], "provisional": true,
+      "formation": [ { "key": "g021", "x": 0, "depth": 0 }, { "key": "g022", "x": -0.55, "depth": 0.1 }, { "key": "g023", "x": 0.55, "depth": 0.1 }, { "key": "g024", "x": 0, "depth": 0.8 }, { "key": "g025", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "morfonica", "name": "Morfonica", "members": ["g026", "g027", "g028", "g029", "g030"], "provisional": true,
+      "formation": [ { "key": "g026", "x": 0, "depth": 0 }, { "key": "g027", "x": -0.55, "depth": 0.1 }, { "key": "g028", "x": 0.55, "depth": 0.1 }, { "key": "g029", "x": 0, "depth": 0.8 }, { "key": "g030", "x": -0.8, "depth": 0.6 } ] },
+    { "key": "ras", "name": "RAISE A SUILEN", "members": ["g031", "g032", "g033", "g034", "g035"], "provisional": true,
+      "formation": [ { "key": "g031", "x": 0, "depth": 0 }, { "key": "g032", "x": -0.55, "depth": 0.1 }, { "key": "g033", "x": 0, "depth": 0.8 }, { "key": "g034", "x": 0.55, "depth": 0.1 }, { "key": "g035", "x": -0.8, "depth": 0.6 } ] }
   ]
 }

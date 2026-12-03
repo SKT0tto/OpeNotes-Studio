@@ -10,6 +10,7 @@ import type { ActorRender, CompiledScene, RenderState } from '@shared/timeline/t
 import type { Live2DActor } from './Live2DActor';
 import type { ModelLibrary } from './ModelLibrary';
 import { BackgroundLayer } from './BackgroundLayer';
+import { MissingFigure } from './MissingModel';
 import { QualityGovernor } from './QualityGovernor';
 import { Camera } from './Camera';
 import { Transitions } from './Transitions';
@@ -101,6 +102,8 @@ interface Slot {
   /** Frames since this actor was last advanced while hidden. */
   hiddenFrames: number;
   actor: Live2DActor | null;
+  /** Stand-in drawn while the slot's model cannot be loaded here (see ModelLibrary.tryAcquire). */
+  stand?: { modelId: string; figure: MissingFigure };
   eventKey: string;
   expression: string | null | undefined;
   /** The model was rebuilt in place (Core heap repair): restart its motion at the elapsed time instead of at 0. */
@@ -208,6 +211,7 @@ export class Stage {
     });
   }
   private readonly offReload: () => void;
+
   /**
    * Automatic fallback for slow machines, travel scenes only (a classic frame never changes): when the frames keep taking over their
    * budget in CPU work for a few seconds, blurs run at a quarter of the resolution and hidden actors are advanced at 7.5 Hz; it goes
@@ -297,7 +301,8 @@ export class Stage {
     await Promise.all([
       ...scene.bgAssetIds.map(async (id) => void this.bgTextures.set(id, await this.library.backgroundTexture(id))),
       ...scene.modelIds.map(async (id) => {
-        const actor = await this.library.acquire(id);
+        const actor = await this.library.tryAcquire(id);
+        if (!actor) return;
         await Promise.all([actor.preloadMotions(scene.motions[id] ?? []), actor.preloadExpressions(scene.expressions[id] ?? [])]);
       }),
     ]);
@@ -380,6 +385,7 @@ export class Stage {
     slot.actor?.setMouth(0);
     slot.actor?.override.setTarget({ headYaw: 0, headPitch: 0, bodyYaw: 0, gazeX: 0, gazeY: 0 }, 0);
     slot.wrapper.removeChildren();
+    slot.stand?.figure.destroy({ children: true });
     slot.wrapper.destroy();
   }
 
@@ -475,8 +481,16 @@ export class Stage {
   private applyActor(slot: Slot, a: ActorRender, bg: BgInfo, px: number, state: RenderState): void {
     const next = this.library.loaded(a.modelId);
     if (next && slot.actor !== next) this.swapModel(slot, next);
+    else if (!next && slot.actor && this.library.unavailable(a.modelId) !== null) {
+      // changed into a costume that cannot be loaded here: the stand-in takes the old costume's place
+      slot.actor.stopMotions();
+      slot.actor.setMouth(0);
+      slot.wrapper.removeChild(slot.actor.model);
+      slot.actor = null;
+    }
     const actor = slot.actor;
-    if (!actor) return;
+    const view = actor ? actor.model : this.standIn(slot, a.modelId);
+    if (!view) return;
 
     const pl = placeActor(this.library.calibrationSync(a.modelId), { slot: a.slot, depth: a.depth }, bg);
     this.lastPlacement.set(a.castId, pl);
@@ -489,11 +503,11 @@ export class Stage {
     // Shot arrangement: scale about the head centre, then move (see solveShotDetailed); sx / sy also carry the slide-in.
     const k = pl.k * a.shiftS;
     const sx = a.slideH * viewWorldHeight(bg) + a.shiftX;
-    actor.model.scale.set(k); // always positive: facing never comes from mirroring
-    actor.model.position.set(pl.headCenter.x + (pl.pos.x - pl.headCenter.x) * a.shiftS + sx, pl.headCenter.y + (pl.pos.y - pl.headCenter.y) * a.shiftS + a.shiftY);
+    view.scale.set(k); // always positive: facing never comes from mirroring
+    view.position.set(pl.headCenter.x + (pl.pos.x - pl.headCenter.x) * a.shiftS + sx, pl.headCenter.y + (pl.pos.y - pl.headCenter.y) * a.shiftS + a.shiftY);
     slot.wrapper.zIndex = a.shiftZ > 0.5 ? 20000 + Math.round(a.shiftZ) : Math.round((1 - a.depth) * 10000);
 
-    if (a.motion) {
+    if (actor && a.motion) {
       const key = `${a.motion.eventAt}|${a.motion.name}`;
       const resync = this.resyncMotions || slot.resyncOnce === true;
       if (key !== slot.eventKey || resync) {
@@ -506,12 +520,14 @@ export class Stage {
         this.pending.push(actor.playMotion(a.motion.name, { loop: a.motion.loop, offset, restart: resync }));
       }
     }
-    if (a.expression !== slot.expression) {
-      slot.expression = a.expression;
-      this.pending.push(actor.setExpression(a.expression));
+    if (actor) {
+      if (a.expression !== slot.expression) {
+        slot.expression = a.expression;
+        this.pending.push(actor.setExpression(a.expression));
+      }
+      actor.override.setTarget({ headYaw: a.head, headPitch: a.headPitch ?? 0, bodyYaw: a.body, gazeX: a.gaze.x, gazeY: a.gaze.y }, 0);
+      actor.setMouth(a.mouth);
     }
-    actor.override.setTarget({ headYaw: a.head, headPitch: a.headPitch ?? 0, bodyYaw: a.body, gazeX: a.gaze.x, gazeY: a.gaze.y }, 0);
-    actor.setMouth(a.mouth);
 
     // Whole-actor alpha / blur through filters on the wrapper (composited first, then faded), never per-mesh alpha.
     slot.wrapper.visible = a.opacity > 0.002;
@@ -595,6 +611,23 @@ export class Stage {
     }
   }
 
+  /**
+   * The stand-in for a model that cannot be loaded here, or null when the model is simply not loaded yet. A costume change between a
+   * loadable and an unavailable model swaps the two.
+   */
+  private standIn(slot: Slot, modelId: string): MissingFigure | null {
+    if (this.library.unavailable(modelId) === null) return null;
+    if (slot.stand?.modelId === modelId) return slot.stand.figure;
+    if (slot.stand) {
+      slot.wrapper.removeChild(slot.stand.figure);
+      slot.stand.figure.destroy({ children: true });
+    }
+    const figure = new MissingFigure(this.library.nameOf(modelId), '缺 Cubism 2 运行时\n（live2d.min.js）');
+    slot.wrapper.addChild(figure);
+    slot.stand = { modelId, figure };
+    return figure;
+  }
+
   /** Atomic costume swap: the new model is already loaded, so there is never an empty frame. */
   private swapModel(slot: Slot, next: Live2DActor): void {
     const rebuilt = slot.actor?.id === next.id; // same model, new instance: the library repaired a Core heap re-allocation
@@ -603,6 +636,11 @@ export class Stage {
       slot.actor.setMouth(0);
       slot.actor.override.setTarget({ headYaw: 0, headPitch: 0, bodyYaw: 0, gazeX: 0, gazeY: 0 }, 0);
       slot.wrapper.removeChild(slot.actor.model);
+    }
+    if (slot.stand) {
+      slot.wrapper.removeChild(slot.stand.figure);
+      slot.stand.figure.destroy({ children: true });
+      slot.stand = undefined;
     }
     next.dropPendingTime(); // time piled up while it was not on stage must not be applied in one step
     slot.wrapper.addChild(next.model);

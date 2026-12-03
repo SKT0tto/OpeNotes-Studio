@@ -21,17 +21,7 @@ const SWEEP = { ParamAngleX: 30, ParamBodyAngleX: 10, ParamEyeBallX: 1 } as cons
 const MOVER_SHARE = 0.35;
 
 function readPose(actor: Live2DActor): { pose: Pose; visible: boolean[] } {
-  const im = actor.internal;
-  const core = im.coreModel;
-  core.update();
-  const n = core.getDrawableCount();
-  const pose: Pose = [];
-  const visible: boolean[] = [];
-  for (let i = 0; i < n; i++) {
-    pose.push(im.getDrawableVertices(i));
-    visible.push(core.getDrawableDynamicFlagIsVisible(i) && core.getDrawableOpacity(i) > 0.02 && pose[i]!.length > 0);
-  }
-  return { pose, visible };
+  return actor.probePose();
 }
 
 function rectOf(poses: Array<{ v: Float32Array }>): Rect | null {
@@ -58,13 +48,12 @@ interface Sweep {
 function sweep(actor: Live2DActor, id: keyof typeof SWEEP, visible: boolean[]): Sweep | null {
   const idx = actor.params.find((p) => p.id === id);
   if (!idx) return null;
-  const core = actor.internal.coreModel;
   const amp = Math.min(SWEEP[id], idx.max);
-  core.setParameterValueByIndex(idx.index, Math.max(idx.min, -amp));
+  actor.setParamValue(idx.index, Math.max(idx.min, -amp));
   const neg = readPose(actor).pose;
-  core.setParameterValueByIndex(idx.index, amp);
+  actor.setParamValue(idx.index, amp);
   const pos = readPose(actor).pose;
-  core.setParameterValueByIndex(idx.index, idx.default);
+  actor.setParamValue(idx.index, idx.default);
   const mag: number[] = [];
   const dx: number[] = [];
   let max = 0;
@@ -111,10 +100,9 @@ const EYE_LINE = 0.56;
 
 /** Run the probe. Call with the actor loaded and at least one frame rendered; never mid-frame. */
 export function probeModel(actor: Live2DActor, modelId: string): Calibration {
-  const core = actor.internal.coreModel;
-  const saved = actor.params.map((p) => core.getParameterValueByIndex(p.index));
+  const saved = actor.params.map((p) => actor.paramValue(p.index));
   try {
-    for (const p of actor.params) core.setParameterValueByIndex(p.index, p.default);
+    for (const p of actor.params) actor.setParamValue(p.index, p.default);
     const { pose: base, visible } = readPose(actor);
     const shown = base.map((v, i) => ({ v, i })).filter((e) => visible[e.i]);
     const bounds = rectOf(shown);
@@ -147,6 +135,6 @@ export function probeModel(actor: Live2DActor, modelId: string): Calibration {
       probedAt: new Date().toISOString(),
     };
   } finally {
-    actor.params.forEach((p, i) => core.setParameterValueByIndex(p.index, saved[i]!));
+    actor.params.forEach((p, i) => actor.setParamValue(p.index, saved[i]!));
   }
 }

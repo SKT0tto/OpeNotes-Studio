@@ -12,6 +12,7 @@ import { staleModelIds } from '@shared/cubismHeap';
 import { Live2DActor, NEUTRAL_SIGNS } from './Live2DActor';
 import { registerDebugActor } from './debugHooks';
 import { probeModel } from './ModelProbe';
+import { placeholderCalibration } from './missingCalibration';
 import { ensureRuntime } from './runtime';
 
 export const MAX_CACHED_MODELS = 10;
@@ -29,6 +30,10 @@ export class ModelLibrary {
   private readonly textures = new Map<string, Promise<Texture>>();
   private readonly bgUrls = new Map<string, string>();
   private readonly grounds = new Map<string, Promise<GroundOverride | null>>();
+  /** Cubism 2 models that could not be loaded (no live2d.min.js): model id -> reason. The stage shows a stand-in for them. */
+  private readonly missing = new Map<string, string>();
+  private readonly missingNames = new Map<string, string>();
+  private readonly missingListeners = new Set<() => void>();
   /** Model ids used by the scene on screen; never evicted. */
   private pinned = new Set<string>();
 
@@ -118,7 +123,13 @@ export class ModelLibrary {
     if (have) return have;
     let cal = await fetchCalibration(modelId);
     if (!cal) {
-      const probing = await this.acquire(modelId);
+      const probing = await this.tryAcquire(modelId);
+      if (!probing) {
+        // not loadable here (Cubism 2 without its runtime): placed as a stand-in, nothing saved
+        const stand = placeholderCalibration(modelId);
+        this.cals.set(modelId, stand);
+        return stand;
+      }
       probing.model.update(16);
       probing.model.update(16);
       cal = await saveCalibration(probeModel(probing, modelId));
@@ -127,6 +138,47 @@ export class ModelLibrary {
     const actor = this.ready.get(modelId);
     if (actor) actor.override.signs = cal;
     return cal;
+  }
+
+  /** Why a model cannot be loaded on this machine (it is drawn as a stand-in), or null. */
+  unavailable(modelId: string): string | null {
+    return this.missing.get(modelId) ?? null;
+  }
+
+  /** Character name for a stand-in's label. */
+  nameOf(modelId: string): string {
+    return this.missingNames.get(modelId) ?? modelId;
+  }
+
+  /** Every model that is drawn as a stand-in, with the reason. */
+  unavailableModels(): Array<{ id: string; reason: string }> {
+    return [...this.missing].map(([id, reason]) => ({ id, reason }));
+  }
+
+  /** Called whenever a model joins the unavailable list. */
+  onUnavailable(fn: () => void): () => void {
+    this.missingListeners.add(fn);
+    return () => this.missingListeners.delete(fn);
+  }
+
+  /**
+   * `acquire`, except that a Cubism 2 model which fails to load (no live2d.min.js on this machine) gives null and is remembered as
+   * unavailable instead of failing the whole scene. A Cubism 3+ model failing is still an error.
+   */
+  async tryAcquire(modelId: string): Promise<Live2DActor | null> {
+    if (this.missing.has(modelId)) return null;
+    try {
+      return await this.acquire(modelId);
+    } catch (e) {
+      const entry = await this.model(modelId).catch(() => null);
+      if (entry?.legacy !== true) throw e;
+      const cat = await this.catalog().catch(() => null);
+      this.missingNames.set(modelId, cat?.characters.find((c) => c.key === entry.characterKey)?.name ?? entry.characterKey);
+      this.missing.set(modelId, e instanceof Error ? e.message : String(e));
+      console.warn(`[stage] ${modelId}: shown as a stand-in`, e);
+      for (const fn of this.missingListeners) fn();
+      return null;
+    }
   }
 
   /** The shared actor for a model id (loads on first use). */
@@ -150,7 +202,7 @@ export class ModelLibrary {
   private async loadFresh(modelId: string): Promise<Live2DActor> {
     const [entry, saved] = await Promise.all([this.model(modelId), fetchCalibration(modelId)]);
     if (saved) this.cals.set(modelId, saved);
-    return Live2DActor.load(this.rt, { id: modelId, modelUrl: entry.url, signs: saved ?? NEUTRAL_SIGNS, ticker: this.ticker });
+    return Live2DActor.load(this.rt, { id: modelId, modelUrl: entry.url, legacy: entry.legacy === true, signs: saved ?? NEUTRAL_SIGNS, ticker: this.ticker });
   }
 
   /**

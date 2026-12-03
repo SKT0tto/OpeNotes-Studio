@@ -66,6 +66,8 @@ export const ModelEntrySchema = z.object({
   expressions: z.array(ExpressionEntrySchema),
   /** Files referenced by model3.json that are absent on disk. */
   missingFiles: z.array(z.string()),
+  /** Cubism 2 model (`model.json` + `.moc`, e.g. Girls Band Party); rendered by the legacy runtime. Absent = Cubism 3+. */
+  legacy: z.boolean().optional(),
 });
 export type ModelEntry = z.infer<typeof ModelEntrySchema>;
 

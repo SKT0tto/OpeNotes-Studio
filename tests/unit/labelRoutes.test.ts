@@ -14,7 +14,7 @@ let base: string;
 let labelsFile: string;
 const label = { bands: ['mygo'], access: 'private', placeType: 'home', placeName: null, indoor: 'indoor', time: 'day', stage: false, confidence: 'confirmed', evidence: 't', location: null, owner: null, exclusive: true, homeBand: null };
 const json = (method: string, url: string, body: unknown) => fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-const catalog = async () => (await (await fetch(`${base}/api/catalog`)).json()) as { version: string; backgrounds: Array<{ id: string; name: string; labels?: { bands: string[]; source: string } }> };
+const catalog = async () => (await (await fetch(`${base}/api/catalog`)).json()) as { version: string; backgrounds: Array<{ id: string; name: string; location: string | null; labels?: { bands: string[]; source: string } }> };
 
 beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-labels-'));
@@ -48,6 +48,14 @@ describe('asset label API', () => {
     expect((await json('PATCH', '/api/asset-labels/backgrounds', { ids: ['1'], patch: { confidence: 'maybe' } })).status).toBe(400);
     expect((await json('PATCH', '/api/asset-labels/backgrounds', { ids: ['zzz'], patch: { bands: [] } })).status).toBe(400); // a new label needs every field
     expect(LabelFileSchema.parse(JSON.parse(await fs.readFile(labelsFile, 'utf8'))).labels['1']!.bands).toEqual(['generic']);
+  });
+
+  it('the location strip shows the label place, or the place part of the title, never the title with area and time of day', async () => {
+    await json('PUT', '/api/asset-labels/backgrounds/1', { ...label, bands: ['generic'], exclusive: false, placeName: '商店街', location: '商店街', title: '有顶商店街·灯笼招牌（日）' });
+    await json('PUT', '/api/asset-labels/backgrounds/2', { ...label, bands: ['generic'], exclusive: false, title: '排练室·绿墙鼓组（日）' });
+    const c = await catalog();
+    expect(c.backgrounds.find((b) => b.id === '1')).toMatchObject({ name: '有顶商店街·灯笼招牌（日）', location: '商店街' });
+    expect(c.backgrounds.find((b) => b.id === '2')!.location).toBe('排练室');
   });
 
   it('concurrent PUTs never fail and keep the file valid', async () => {

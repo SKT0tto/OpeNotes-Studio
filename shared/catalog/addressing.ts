@@ -10,7 +10,6 @@ interface Person {
   self?: string;
   to?: Record<string, string>;
   use?: Record<string, string>;
-  external?: Record<string, string>;
 }
 const PEOPLE = data.people as unknown as Record<string, Person>;
 
