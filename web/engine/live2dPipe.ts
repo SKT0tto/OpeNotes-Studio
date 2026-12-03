@@ -15,6 +15,12 @@ interface PrepareLike {
   prepare(): void;
 }
 
+/** Put `UNPACK_FLIP_Y_WEBGL` back to Pixi's default (off) after a Live2D model may have turned it on. */
+export function restoreUnpackFlip(renderer: unknown): void {
+  const gl = (renderer as { gl?: WebGLRenderingContext }).gl;
+  gl?.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+}
+
 const isModel = (x: unknown): x is ModelLike => typeof (x as ModelLike | null)?.renderLive2D === 'function';
 
 export class UniversalLive2DPipe {
@@ -41,6 +47,9 @@ export class UniversalLive2DPipe {
     }
     if (!instruction.visible || instruction.alpha <= 0) return;
     instruction.renderLive2D(this.renderer);
+    // A Cubism 2 model uploads its textures with UNPACK_FLIP_Y on and leaves it on; Pixi never sets it, so every texture uploaded
+    // afterwards (a background, a costume of another model) would come out upside down.
+    restoreUnpackFlip(this.renderer);
   }
 
   updateRenderable(): void {}

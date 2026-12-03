@@ -49,13 +49,17 @@ export function nameIndex(cat: DirectorCatalog): NameIndex {
 
 /**
  * A one-character name ("灯") is also an everyday word. It counts only where a name can stand: at the start of a sentence or
- * clause, or after a word that takes a person ("和灯", "看着灯"); "录音棚的灯" or "台灯" is the lamp.
+ * clause, or after a word that takes a person ("和灯", "看着灯"); "录音棚的灯" or "台灯" is the lamp. 着 / 了 only count after a verb
+ * done to a person ("看着灯", "叫了灯"): "仓库亮着灯", "开了灯" are the lamp.
  */
-const NAME_BEFORE = new Set([...'和跟与同对向把让给叫被替帮陪等找喊问看着了是']);
+const NAME_BEFORE = new Set([...'和跟与同对向把让给叫被替帮陪等找喊问看是']);
+const ASPECT = new Set([...'着了']);
+const PERSON_VERB = new Set([...'看望盯瞧瞪瞥等陪跟追找叫喊问帮扶牵拉拽抱搂挽护哄逗劝送接盼想念']);
 const HAN = /\p{Script=Han}/u;
 function nameCanStand(text: string, at: number): boolean {
   const prev = text[at - 1];
-  return prev === undefined || !HAN.test(prev) || NAME_BEFORE.has(prev);
+  if (prev === undefined || !HAN.test(prev) || NAME_BEFORE.has(prev)) return true;
+  return ASPECT.has(prev) && PERSON_VERB.has(text[at - 2] ?? '');
 }
 
 /** Known names in `text` with their position, left to right (a longer name hides the shorter ones inside it). */

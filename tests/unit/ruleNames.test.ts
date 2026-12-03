@@ -47,6 +47,8 @@ describe('rule director names', () => {
     const idx = nameIndex(cat);
     expect(mentions(idx, '录音棚的灯还亮着，台灯也开着。').map((m) => m.key)).toEqual([]);
     expect(mentions(idx, '灯小声说。爱音看着灯，又和灯一起走了。').map((m) => m.key)).toEqual(['001', '002', '001', '001']);
+    expect(mentions(idx, '夜里，市谷家的仓库亮着灯。她开了灯，又关了灯。').map((m) => m.key)).toEqual([]);
+    expect(mentions(idx, '香澄叫了灯一声，陪着灯走到门口。').map((m) => m.key)).toEqual(['g001', '001', '001']);
   });
 
   it('casts and attributes a Raise A Suilen scene from the given names', async () => {

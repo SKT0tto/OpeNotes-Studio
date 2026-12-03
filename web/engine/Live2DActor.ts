@@ -277,7 +277,10 @@ export class Live2DActor {
       renderer.texture.bind(tex, 0);
       touched = true;
     }
-    if (touched) renderer.texture.resetState();
+    if (touched) {
+      renderer.gl.pixelStorei(renderer.gl.UNPACK_FLIP_Y_WEBGL, false); // Pixi's default: later uploads (backgrounds) must not flip
+      renderer.texture.resetState();
+    }
     return left;
   }
 
