@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1
+
+**GBP 模型需要的 Cubism 2 运行库可以一键获取了。**
+
+- 导入核对页新增「一键获取」。同意 Live2D 许可协议后，程序从第三方镜像（jsDelivr 上的 dylanNew/live2d，固定到 2016 年那一次提交）下载 `live2d.min.js`，只保存到本机 `vendor/`。
+- 下载后核对 SHA-256，必须和维护者审过的版本一致（`e4ea1f18…6b3ddd08`），对不上就拒绝保存。
+- 这个镜像不是 Live2D 官方的；不想用的话，仍可以「选择 live2d.min.js…」选自己持有的文件。程序本身和仓库依旧不包含这个文件。
+
 ## 1.3.0
 
 **支持少女乐团派对（GBP）的 Live2D 模型。** GBP 的 35 位角色成为正式角色，来自 Poppin'Party、Afterglow、Pastel＊Palettes、Roselia、Hello, Happy World!、Morfonica、RAISE A SUILEN 七个乐队。他们和 MyGO!!!!!、Ave Mujica 的角色一样，AI 导演、AI 助手和配音插件都能用，也能和这些角色同台演出。GBP 里的 MyGO!!!!! 模型会挂到对应角色名下，作为她们多出来的服装。
