@@ -2,7 +2,7 @@ export interface CoreState {
   licenseAccepted: boolean; licenseUrl: string; downloadPageUrl: string; officialUrl: string; cubismCoreUrl: string; local: boolean; localFileExists: boolean;
 }
 export interface GbpMatch { characterKey: string | null; costume: string; id: string | null; confidence: 'high' | 'medium' | 'low' | 'none'; daily: boolean; evidence: string[] }
-export interface LegacyCoreState { installed: boolean; url: string; licenseAccepted: boolean; licenseUrl: string }
+export interface LegacyCoreState { installed: boolean; url: string; licenseAccepted: boolean; licenseUrl: string; mirrorUrl?: string }
 export interface PlanModel {
   id: string; src: string; status: string; idGuessed: boolean; legacy: boolean; match: GbpMatch | null; files: number; bytes: number; motions: number; expressions: number; textures: number;
   normalized: boolean; mocVersion: number | null; warnings: string[]; errors: string[];
@@ -85,6 +85,7 @@ export const uploadImport = (file: File) => startJob('/api/import/upload', { met
 export const replanImport = (planId: string, ids: Record<string, string>, skip: string[] = []) => startJob('/api/import/plan', json('POST', { planId, ids, skip }));
 export const runImport = (planId: string, ids: Record<string, string>, overwrite: boolean, skip: string[] = []) => startJob('/api/import/run', json('POST', { planId, ids, overwrite, skip }));
 export const getLegacyCore = () => call<LegacyCoreState>('/api/setup/legacy-core');
+export const fetchLegacyCore = () => call<LegacyCoreState>('/api/setup/legacy-core/fetch', json('POST'));
 export const uploadLegacyCore = (file: File) => call<LegacyCoreState>('/api/setup/legacy-core/upload', { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' } });
 export const uploadBackground = (blob: Blob, filename: string) =>
   call<{ id: string; status: 'new' | 'duplicate'; name: string; width: number; height: number }>('/api/import/background', { method: 'POST', body: blob, headers: { 'x-filename': encodeURIComponent(filename), 'content-type': 'image/png' } });

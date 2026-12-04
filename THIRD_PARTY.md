@@ -25,7 +25,7 @@ Development tooling: typescript, tsx, vite (6.4.2), @vitejs/plugin-react, vitest
 
 
 - **Live2D Cubism Core** (proprietary, Live2D Proprietary Software License): never committed; loaded at runtime from the official CDN or from a user-provided local copy under `vendor/` (gitignored).
-- **Live2D Cubism 2 runtime** (`live2d.min.js`, proprietary, Live2D Proprietary Software License; official distribution ended in 2019): never committed, bundled or downloaded by the program. Only needed for Girls Band Party (Cubism 2) models; the user picks their own copy after accepting the licence, and it is stored under `vendor/` (gitignored). Loaded through the engine's `cubism-legacy` entry.
+- **Live2D Cubism 2 runtime** (`live2d.min.js`, proprietary, Live2D Proprietary Software License; official distribution ended in 2019): never committed or bundled. Only needed for Girls Band Party (Cubism 2) models. After accepting the licence the user either picks their own copy, or clicks "一键获取", which downloads it from the third-party mirror the engine's README names (github.com/dylanNew/live2d via jsDelivr, pinned to commit `fd9fd40`) and keeps it only if its SHA-256 equals `e4ea1f18bdd44b65394ffd5a1bab16982e88757d45134d1bd0737c8a6b3ddd08`. Either way it is stored under `vendor/` (gitignored). Loaded through the engine's `cubism-legacy` entry.
 - **Game assets** (models, backgrounds, audio): an external read-only library referenced through `ASSET_ROOT`; never copied into this repository.
 - `empty-sekai/ournotes-player` (AGPL-3.0): documentation read for behaviour semantics only; no code used.
 

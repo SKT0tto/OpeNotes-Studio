@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { Router } from 'express';
@@ -7,9 +8,21 @@ import { DEFAULT_CUBISM_CORE_URL, updateFileConfig, type StudioConfig } from '..
 export const LOCAL_CORE_URL = '/vendor/live2dcubismcore.min.js';
 const CORE_FILE = 'live2dcubismcore.min.js';
 const MAX_CORE_BYTES = 2 * 1024 * 1024;
-/** Cubism 2.1 runtime for Girls Band Party models: only ever a file the user picks; never bundled, never downloaded. */
+/** Cubism 2.1 runtime for Girls Band Party models: never bundled; a file the user picks, or the one-click download below. */
 export const LEGACY_CORE_URL = '/vendor/live2d.min.js';
 const LEGACY_CORE_FILE = 'live2d.min.js';
+/**
+ * Live2D no longer distributes the Cubism 2 runtime, so the one-click download uses the mirror the engine's README names
+ * (github.com/dylanNew/live2d via jsDelivr, pinned to the 2016 commit). Only that exact, reviewed file is accepted.
+ */
+export const LEGACY_CORE_MIRROR_URL = 'https://cdn.jsdelivr.net/gh/dylanNew/live2d@fd9fd400845e9a00bb194fdac0b6635c753a1e8a/webgl/Live2D/lib/live2d.min.js';
+export const LEGACY_CORE_SHA256 = 'e4ea1f18bdd44b65394ffd5a1bab16982e88757d45134d1bd0737c8a6b3ddd08';
+
+/** A downloaded runtime must match the reviewed file byte for byte. */
+export function checkLegacyCoreDownload(buf: Buffer, expected: string = LEGACY_CORE_SHA256): string | null {
+  const got = crypto.createHash('sha256').update(buf).digest('hex');
+  return got === expected ? null : `下载到的文件和审核过的版本不一致（SHA-256 ${got.slice(0, 12)}…），已拒绝保存`;
+}
 
 /** `data/setup.local.json`: what the user has confirmed (Core licence, source disclaimers). Gitignored. */
 export interface SetupState {
@@ -126,13 +139,10 @@ export function setupRoutes(config: StudioConfig, store: SetupStore, fetchImpl: 
     res.json(stateBody());
   });
 
-  // Cubism 2 runtime (GBP models): user-supplied file only
+  // Cubism 2 runtime (GBP models): a user-supplied file, or the pinned one-click download
   const legacyFile = () => path.join(config.vendorDir, LEGACY_CORE_FILE);
-  const legacyState = () => ({ installed: fs.existsSync(legacyFile()), url: LEGACY_CORE_URL, licenseAccepted: Boolean(store.read().coreLicenseAcceptedAt), licenseUrl: LIVE2D_LICENSE_URL });
-  r.get('/api/setup/legacy-core', (_req, res) => res.json(legacyState()));
-  r.post('/api/setup/legacy-core/upload', express.raw({ type: '*/*', limit: MAX_CORE_BYTES }), (req, res) => {
-    if (!requireLicense(res)) return;
-    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  const legacyState = () => ({ installed: fs.existsSync(legacyFile()), url: LEGACY_CORE_URL, licenseAccepted: Boolean(store.read().coreLicenseAcceptedAt), licenseUrl: LIVE2D_LICENSE_URL, mirrorUrl: LEGACY_CORE_MIRROR_URL });
+  const installLegacy = (buf: Buffer, res: express.Response): void => {
     const bad = validateLegacyCoreFile(buf);
     if (bad) {
       res.status(400).json({ error: bad });
@@ -143,6 +153,29 @@ export function setupRoutes(config: StudioConfig, store: SetupStore, fetchImpl: 
     fs.writeFileSync(tmp, buf);
     fs.renameSync(tmp, legacyFile());
     res.json(legacyState());
+  };
+  r.get('/api/setup/legacy-core', (_req, res) => res.json(legacyState()));
+  r.post('/api/setup/legacy-core/upload', express.raw({ type: '*/*', limit: MAX_CORE_BYTES }), (req, res) => {
+    if (!requireLicense(res)) return;
+    installLegacy(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), res);
+  });
+  r.post('/api/setup/legacy-core/fetch', async (_req, res) => {
+    if (!requireLicense(res)) return;
+    let buf: Buffer;
+    try {
+      const resp = await fetchImpl(LEGACY_CORE_MIRROR_URL, { headers: { 'user-agent': `OpeNotesStudio (+${REPO_URL})` }, signal: AbortSignal.timeout(30_000) });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      buf = Buffer.from(await resp.arrayBuffer());
+    } catch (e) {
+      res.status(502).json({ code: 'mirror_unavailable', error: `下载失败：${(e as Error).message}。可改用「选择 live2d.min.js…」选本机文件。` });
+      return;
+    }
+    const mismatch = checkLegacyCoreDownload(buf);
+    if (mismatch) {
+      res.status(502).json({ code: 'hash_mismatch', error: mismatch });
+      return;
+    }
+    installLegacy(buf, res);
   });
   r.delete('/api/setup/legacy-core', (_req, res) => {
     fs.rmSync(legacyFile(), { force: true });

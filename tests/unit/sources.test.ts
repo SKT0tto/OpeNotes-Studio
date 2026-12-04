@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +10,7 @@ import { resolveConfig } from '../../server/config';
 import {
   HANEOKA_DISCLAIMER_VERSION, HANEOKA_PATHS, HaneokaFormatError, HaneokaSource, buildList, buildManifestItems, manifestCsv, manifestMarkdown, parseCards, parseModels,
 } from '../../server/assets/sources/haneoka';
+import { checkLegacyCoreDownload, LEGACY_CORE_MIRROR_URL } from '../../server/setup/routes';
 import { buildZip } from './helpers/zipBuilder';
 
 const fx = async (name: string) => JSON.parse(await fs.readFile(path.resolve('tests/fixtures/sources/haneoka', name), 'utf8')) as unknown;
@@ -119,6 +121,7 @@ describe('source gate and setup routes', () => {
     const official = 'Live2D Cubism Core\n/* csmGetLatestMocVersion */';
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).startsWith('https://cubism.live2d.com/')) return new Response(official);
+      if (String(input).startsWith('https://cdn.jsdelivr.net/')) return new Response('/* tampered */ Live2DModelWebGL Live2DMotion');
       return mock.f(input, init);
     }) as typeof fetch;
     const { app } = createApp(config, () => {}, { env: { SETUP_FILE: path.join(root, 'setup.json'), LABELS_FILE: path.join(root, 'none.json') }, fetch: fetchImpl });
@@ -169,6 +172,17 @@ describe('source gate and setup routes', () => {
     expect(reset.local).toBe(false);
     const fetched = await post('/api/setup/core/fetch');
     expect(fetched.status).toBe(200);
+  });
+
+  it('Cubism 2 one-click fetch: only the pinned mirror URL, and a file that is not the reviewed one is never saved', async () => {
+    const res = await post('/api/setup/legacy-core/fetch');
+    expect(res.status).toBe(502);
+    expect((await res.json()).code).toBe('hash_mismatch');
+    expect(await fs.stat(path.join(vendor, 'live2d.min.js')).catch(() => null)).toBeNull();
+    expect(LEGACY_CORE_MIRROR_URL).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/gh\/dylanNew\/live2d@[0-9a-f]{40}\//);
+    const body = Buffer.from('reviewed');
+    expect(checkLegacyCoreDownload(body, crypto.createHash('sha256').update(body).digest('hex'))).toBeNull();
+    expect(checkLegacyCoreDownload(body)).toMatch(/已拒绝/);
   });
 
   it('import routes: scan a zip, import it, a second import is all duplicates', async () => {

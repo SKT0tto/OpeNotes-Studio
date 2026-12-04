@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { gbpModelId, gbpPickList } from '@shared/catalog/gbp';
-import { acceptCoreLicense, getLegacyCore, uploadLegacyCore, type ImportPlan, type LegacyCoreState, type PlanModel } from './setupApi';
+import { acceptCoreLicense, fetchLegacyCore, getLegacyCore, uploadLegacyCore, type ImportPlan, type LegacyCoreState, type PlanModel } from './setupApi';
 
 export interface ReviewRow {
   key: string;
@@ -49,12 +49,22 @@ export function GbpReview({ plan, busy, onConfirm }: { plan: ImportPlan; busy: b
   const [coreMsg, setCoreMsg] = useState<string | null>(null);
   /** Licence ticked here (the same Live2D licence as the Cubism Core step; recorded when the file is saved). */
   const [agree, setAgree] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
     getLegacyCore().then(setCore, () => {});
   }, []);
   if (legacyModels.length === 0) return null;
 
+  const withLicense = () => (core?.licenseAccepted ? Promise.resolve() : acceptCoreLicense().then(() => undefined));
+  const oneClick = () => {
+    setFetching(true);
+    setCoreMsg('正在下载 live2d.min.js…');
+    withLicense()
+      .then(() => fetchLegacyCore())
+      .then((s) => { setCore(s); setCoreMsg('已下载并核对，保存到 vendor/live2d.min.js'); }, (err: Error) => setCoreMsg(err.message))
+      .finally(() => setFetching(false));
+  };
   const set = (src: string, patch: Partial<ReviewRow>) => setEdits((e) => ({ ...e, [src]: { ...rows[src]!, ...patch } }));
   const counts = legacyModels.reduce((n, m) => ({ ...n, [m.match?.confidence ?? 'none']: (n[m.match?.confidence ?? 'none'] ?? 0) + 1 }), {} as Record<string, number>);
   const byBand = new Map<string, Array<{ key: string; name: string }>>();
@@ -69,7 +79,10 @@ export function GbpReview({ plan, busy, onConfirm }: { plan: ImportPlan; busy: b
       </p>
       {core && !core.installed && (
         <div className="bad" data-testid="legacy-core-missing">
-          <p>GBP 模型是 Cubism 2 格式，舞台显示需要 Cubism 2 运行库 <code>live2d.min.js</code>。Live2D 官方已不再提供下载，本程序不内置、也不从第三方地址获取：请选择你自己持有的文件（只存到本机 vendor/ 目录）。没有它也可以先导入，模型会在选好后才能上台。</p>
+          <p>
+            GBP 模型是 Cubism 2 格式，舞台显示需要 Cubism 2 运行库 <code>live2d.min.js</code>。Live2D 官方已不再提供下载，本程序也不内置它。
+            「一键获取」会从第三方镜像（<a href={core.mirrorUrl} target="_blank" rel="noreferrer noopener">jsDelivr · dylanNew/live2d</a>）下载，并核对和审核过的版本逐字节一致，不一致就拒绝；也可以选择你自己持有的文件。两种方式都只存到本机 vendor/ 目录。没有它也可以先导入，装好后模型才能上台。
+          </p>
           <div className="row-actions">
             {!core.licenseAccepted && (
               <label className="check" data-testid="legacy-core-agree">
@@ -77,7 +90,8 @@ export function GbpReview({ plan, busy, onConfirm }: { plan: ImportPlan; busy: b
                 <span>我已阅读并同意 <a href={core.licenseUrl} target="_blank" rel="noreferrer noopener">Live2D 专有软件许可协议</a></span>
               </label>
             )}
-            <button className="btn" disabled={!core.licenseAccepted && !agree} onClick={() => file.current?.click()} data-testid="legacy-core-pick">选择 live2d.min.js…</button>
+            <button className="btn primary" disabled={(!core.licenseAccepted && !agree) || fetching} onClick={oneClick} data-testid="legacy-core-fetch">{fetching ? '下载中…' : '一键获取'}</button>
+            <button className="btn" disabled={(!core.licenseAccepted && !agree) || fetching} onClick={() => file.current?.click()} data-testid="legacy-core-pick">选择 live2d.min.js…</button>
             <input
               ref={file}
               type="file"
@@ -88,7 +102,7 @@ export function GbpReview({ plan, busy, onConfirm }: { plan: ImportPlan; busy: b
                 const f = e.target.files?.[0];
                 e.target.value = '';
                 if (!f) return;
-                (core.licenseAccepted ? Promise.resolve() : acceptCoreLicense().then(() => undefined))
+                withLicense()
                   .then(() => uploadLegacyCore(f))
                   .then((s) => { setCore(s); setCoreMsg('已保存到 vendor/live2d.min.js'); }, (err: Error) => setCoreMsg(err.message));
               }}
