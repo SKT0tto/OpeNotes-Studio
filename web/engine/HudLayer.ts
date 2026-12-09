@@ -5,6 +5,7 @@
  * RenderState, so seeking into it shows the right frame.
  */
 import type { RenderState, UiStyle } from '@shared/timeline/types';
+import { autoSpin, bannerGeometry, hudGeometry, hudVisibility, isBlackout, OVERLAY_FONT } from '@shared/style/overlayLayout';
 
 export interface HudActions {
   /** Toggle automatic line advance; returns the new state. */
@@ -15,12 +16,7 @@ export interface HudActions {
   log(): Array<{ name: string; text: string }>;
 }
 
-const FONT = '"Noto Sans SC","Source Han Sans SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif';
-const hexRgb = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
-};
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
+const FONT = OVERLAY_FONT;
 
 const AUTO_SVG =
   '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 0-13.7-5.6"/><path d="M5.5 3.2v3.6h3.6"/><path d="M4 12a8 8 0 0 0 13.7 5.6"/><path d="M18.5 20.8v-3.6h-3.6"/></svg>';
@@ -137,9 +133,7 @@ export class HudLayer {
 
   update(state: RenderState): void {
     const dialogShown = state.subtitle !== null;
-    const tr = state.transition;
-    // pure black: a fade key at full strength, or the black phase of a dip / scene change lead-in
-    const blackout = state.fade.alpha > 0.95 || (tr !== null && (tr.kind === 'scene_black' || tr.kind === 'dip_black') && tr.seconds >= tr.pause + tr.out - 1e-6);
+    const blackout = isBlackout(state);
     const changed = this.ui !== state.ui || this.dialogShown !== dialogShown || this.blackout !== blackout;
     this.ui = state.ui;
     this.dialogShown = dialogShown;
@@ -147,7 +141,7 @@ export class HudLayer {
     if (changed) this.relayout();
     // The auto-play mark turns with the project clock: pausing stops it and seeking is consistent, at any refresh rate.
     if (this.autoOn) {
-      this.spin = (state.t * state.ui.hud.autoSpinDegPerSec) % 360;
+      this.spin = autoSpin(state.t, state.ui.hud);
       this.auto.style.transform = `rotate(${this.spin}deg)`;
     }
     const loc = state.location;
@@ -157,14 +151,10 @@ export class HudLayer {
       this.banner.style.display = 'none';
       return;
     }
-    const dist = l.slideDistance * H;
-    const k = loc.phase === 'in' ? easeOut(loc.progress) : loc.phase === 'hold' ? 1 : 1 - loc.progress;
-    const dx = loc.phase === 'in' ? (1 - k) * dist : loc.phase === 'out' ? -loc.progress * dist : 0;
-    const a = hexRgb(l.color);
-    const solid = ((l.fadeHalf - l.solidHalf) / (2 * l.fadeHalf)) * 100;
+    const g = bannerGeometry(loc, l, this.host.clientWidth, H);
     this.bannerText.textContent = loc.text;
-    this.banner.style.cssText = `position:absolute;display:flex;align-items:center;justify-content:center;left:50%;top:${(l.centerY - l.height / 2) * H}px;height:${l.height * H}px;width:${2 * l.fadeHalf * H}px;transform:translateX(calc(-50% + ${dx}px));opacity:${k};background:linear-gradient(to right,rgba(${a},0) 0%,rgba(${a},${l.alpha}) ${solid}%,rgba(${a},${l.alpha}) ${100 - solid}%,rgba(${a},0) 100%)`;
-    this.bannerText.style.cssText = `color:${l.textColor};font-size:${l.textSize * H}px;line-height:1;font-weight:500;letter-spacing:.06em;-webkit-text-stroke:${Math.max(1, (2 * H) / 1080)}px ${l.strokeColor};paint-order:stroke fill;text-shadow:0 ${Math.max(1, H / 540)}px ${Math.max(2, H / 270)}px rgba(0,0,0,.45)`;
+    this.banner.style.cssText = `position:absolute;display:flex;align-items:center;justify-content:center;left:50%;top:${g.top}px;height:${g.height}px;width:${g.width}px;transform:translateX(calc(-50% + ${g.dx}px));opacity:${g.opacity};background:linear-gradient(to right,rgba(${g.rgb},0) 0%,rgba(${g.rgb},${g.alpha}) ${g.solidPct}%,rgba(${g.rgb},${g.alpha}) ${100 - g.solidPct}%,rgba(${g.rgb},0) 100%)`;
+    this.bannerText.style.cssText = `color:${g.text.color};font-size:${g.text.size}px;line-height:1;font-weight:500;letter-spacing:.06em;-webkit-text-stroke:${g.text.stroke}px ${g.text.strokeColor};paint-order:stroke fill;text-shadow:0 ${g.shadow.dy}px ${g.shadow.blur}px ${g.shadow.color}`;
   }
 
   private relayout(): void {
@@ -174,13 +164,15 @@ export class HudLayer {
     const h = ui.hud;
     const W = this.host.clientWidth;
     const hide = h.hideUi || this.uiHidden;
-    const d = h.menuDiameter * H;
-    this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${h.menuVisible && !hide && !(h.menuHideOnBlack && this.blackout) ? 'flex' : 'none'};flex-direction:column;align-items:center;justify-content:center;gap:${d * 0.1}px;width:${d}px;height:${d}px;left:${W - h.menuRight * H - d / 2}px;top:${h.menuTop * H - d / 2}px;border-radius:50%;padding:0;cursor:pointer;background:linear-gradient(to bottom,${h.menuColorTop},${h.menuColorBottom});border:${Math.max(1, (2 * H) / 1080)}px solid ${h.menuRing}`;
-    for (const bar of Array.from(this.menu.children) as HTMLElement[]) bar.style.cssText = `display:block;width:${d * 0.42}px;height:${Math.max(2, d * 0.055)}px;border-radius:2px;background:#fff`;
+    const geo = hudGeometry(h, W, H);
+    const vis = hudVisibility(h, this.dialogShown, this.blackout, this.uiHidden);
+    const d = geo.menu.d;
+    this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${vis.menu ? 'flex' : 'none'};flex-direction:column;align-items:center;justify-content:center;gap:${geo.menu.gap}px;width:${d}px;height:${d}px;left:${geo.menu.cx - d / 2}px;top:${geo.menu.cy - d / 2}px;border-radius:50%;padding:0;cursor:pointer;background:linear-gradient(to bottom,${h.menuColorTop},${h.menuColorBottom});border:${geo.menu.border}px solid ${h.menuRing}`;
+    for (const bar of Array.from(this.menu.children) as HTMLElement[]) bar.style.cssText = `display:block;width:${geo.menu.barW}px;height:${geo.menu.barH}px;border-radius:2px;background:#fff`;
     this.pop.style.cssText = `position:absolute;pointer-events:auto;display:${this.pop.style.display === 'none' || hide ? 'none' : 'flex'};flex-direction:column;gap:2px;left:${W - h.menuRight * H - d / 2 - 2.2 * d}px;top:${(h.menuTop + h.menuDiameter / 2 + 0.01) * H}px;width:${3.2 * d}px;padding:${0.006 * H}px;border-radius:${0.012 * H}px;background:rgba(26,16,48,.92);border:1px solid ${h.menuRing}`;
     for (const b of Array.from(this.pop.children) as HTMLElement[]) b.style.cssText = `all:unset;cursor:pointer;color:#fff;font-size:${0.026 * H}px;padding:${0.008 * H}px ${0.012 * H}px;border-radius:4px;font-family:${FONT}`;
-    const ad = h.autoDiameter * H;
-    this.auto.style.cssText = `position:absolute;display:${h.autoVisible && !hide && (!h.autoFollowsDialog || this.dialogShown) ? 'block' : 'none'};width:${ad}px;height:${ad}px;left:${W - h.autoRight * H - ad / 2}px;top:${h.autoTop * H - ad / 2}px;opacity:${h.autoAlpha * (this.autoOn ? 1 : 0.45)};transform:rotate(${this.spin}deg)`;
+    const ad = geo.auto.d;
+    this.auto.style.cssText = `position:absolute;display:${vis.auto ? 'block' : 'none'};width:${ad}px;height:${ad}px;left:${geo.auto.cx - ad / 2}px;top:${geo.auto.cy - ad / 2}px;opacity:${h.autoAlpha * (this.autoOn ? 1 : 0.45)};transform:rotate(${this.spin}deg)`;
     this.logPanel.style.cssText = `position:absolute;pointer-events:auto;display:${this.logPanel.style.display === 'none' || hide ? 'none' : 'block'};left:${0.4 * H}px;right:${0.4 * H}px;top:${0.1 * H}px;bottom:${0.2 * H}px;overflow:auto;padding:${0.02 * H}px;border-radius:${0.015 * H}px;background:rgba(26,16,48,.9);color:#fff;font-size:${0.028 * H}px;line-height:1.6`;
   }
 

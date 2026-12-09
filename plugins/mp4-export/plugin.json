@@ -1,0 +1,9 @@
+{
+  "id": "mp4-export",
+  "name": "MP4 导出",
+  "version": "0.1.0",
+  "description": "把整部项目或选中的场景逐帧渲染成 MP4（1080p / 720p，30 / 60 帧），画面与放映页一致：Live2D、背景、对白框、地点条、转场和特效；BGM、音效和配音一起混进音轨。需要新版 Edge / Chrome。",
+  "minStudioVersion": "1.4.0",
+  "server": "server.mjs",
+  "web": "web.js"
+}

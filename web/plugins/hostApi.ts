@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
-import { PLUGIN_API_VERSION, type HostApi, type StudioSnapshot } from '@shared/plugins/api';
+import { PLUGIN_API_VERSION, type HostApi, type OfflineRenderSession, type StudioSnapshot } from '@shared/plugins/api';
 import pkg from '../../package.json';
 import { Modal, Row, Section } from '../editor/ui';
 import { useProject } from '../store/projectStore';
 import { notify } from '../store/uiStore';
 import { useVoicePrefs } from '../store/voicePrefs';
+import { fetchHealth } from '../api';
+import { fetchProject } from '../play/fetchProject';
 import { applyBeatVoice } from './patches';
-import { addButton, addSection } from './registry';
+import { addButton, addPage, addPlayButton, addSection, pluginPageUrl } from './registry';
 
 const snapshot = (): StudioSnapshot => {
   const s = useProject.getState();
@@ -26,6 +28,26 @@ export function createHostApi(pluginId: string): HostApi {
     studioVersion: pkg.version,
     registerTopBarButton: (b) => addButton({ pluginId, ...b }),
     registerInspectorSection: (s) => addSection({ pluginId, ...s }),
+    registerPlayButton: (b) => addPlayButton({ pluginId, ...b }),
+    registerPage: (p) => addPage({ pluginId, ...p }),
+    pageUrl: (id, params) => pluginPageUrl(pluginId, id, params),
+    loadProject: fetchProject,
+    render: {
+      openOffline: async (opts): Promise<OfflineRenderSession> => {
+        const [health, project, mod] = await Promise.all([fetchHealth(), fetchProject(opts.projectId), import('../engine/offline/OfflineRenderer')]);
+        const r = await mod.OfflineRenderer.open({
+          project, cubismCoreUrl: health.cubismCoreUrl, cubismMemoryMB: health.cubismMemoryMB, sceneIds: opts.sceneIds ?? null,
+          height: opts.height, fps: opts.fps, wide: opts.wide === true, hud: opts.hud === true, voiceVolume: useVoicePrefs.getState().volume, seed: opts.seed ?? 1,
+        });
+        return {
+          width: r.width, height: r.height, fps: r.fps, frameCount: r.frameCount, duration: r.duration, hasAudio: r.hasAudio, audioRate: mod.AUDIO_RATE,
+          unavailableModels: () => r.unavailableModels(),
+          next: () => r.next(),
+          renderAudioChunk: (start, seconds) => r.renderAudioChunk(start, seconds),
+          dispose: () => r.dispose(),
+        };
+      },
+    },
     useStudio: () => useSyncExternalStore((fn) => useProject.subscribe(fn), current, current),
     getStudio: current,
     applyBeatVoice,

@@ -13,9 +13,13 @@ export async function loadPlugins(): Promise<void> {
     const res = await fetch('/api/plugins');
     if (res.ok) list = (await res.json()) as PluginInfo[];
   } catch {
+    usePlugins.setState({ loaded: true });
     return;
   }
-  if (list.length === 0) return;
+  if (list.length === 0) {
+    usePlugins.setState({ loaded: true });
+    return;
+  }
   // plugins share the studio's React: their bundles map `react` to this object
   window.__OPENOTES_HOST__ = { version: pkg.version, React, jsxRuntime, ReactDOM, api: createHostApi('') };
   const info: PluginInfo[] = [];
@@ -33,5 +37,5 @@ export async function loadPlugins(): Promise<void> {
     }
     info.push(row);
   }
-  usePlugins.setState({ info });
+  usePlugins.setState({ info, loaded: true });
 }

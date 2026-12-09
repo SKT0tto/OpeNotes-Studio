@@ -72,6 +72,11 @@ export class Player {
   private voiceEpochSeen = 0;
   /** The voiced line whose text a click has already completed (the clock and the voice carry on; the next click moves to the next line). */
   private revealedBeat: string | null = null;
+  /**
+   * Offline rendering (export): the clock follows `target` (set per output frame by `stepTo`) instead of the ticker's delta, the
+   * realtime audio is never touched (the export mixes BGM / SE / voice itself) and the mouth of a voiced line comes from `mouth`.
+   */
+  private offline: { target: number; mouth: ((ev: VoiceEvent, t: number) => number | null) | null } | null = null;
 
   private constructor(
     private readonly stage: Stage,
@@ -167,6 +172,50 @@ export class Player {
     if (this.lastState) void this.syncAudio(this.lastState);
   }
 
+  /**
+   * Switch to offline rendering and jump to `t`: from now on the clock moves only through `stepTo`, playing sequentially (scene changes
+   * take the transition path of a play-through). Call again to start another stretch.
+   */
+  async startOffline(t: number, mouth: ((ev: VoiceEvent, t: number) => number | null) | null = null): Promise<void> {
+    this.offline = { target: t, mouth };
+    this.stage.dropSnapshot();
+    this.audio.stopVoice();
+    this.audioOn = false;
+    this.auto = true;
+    this.rate = 1;
+    this.playing = true;
+    this.waiting = false;
+    this.freshStart = true;
+    try {
+      await this.seek(t);
+    } finally {
+      this.freshStart = false;
+    }
+    this.playing = true;
+  }
+
+  /** While an offline stretch is being entered: never rebuild the scene before it as a transition source. */
+  private freshStart = false;
+
+  /** The scene entry a ticker frame started (busy until it resolves). */
+  private entering: Promise<unknown> | null = null;
+
+  /** Resolves once no scene entry is running (offline rendering waits for it instead of dropping frames). */
+  async whenIdle(): Promise<void> {
+    while (this.busy && this.entering) {
+      const p = this.entering;
+      await p;
+      if (this.entering === p) break; // busy for another reason (an awaited seek): nothing of ours to wait for
+    }
+  }
+
+  /** Offline rendering: the next ticker frame moves the clock to `t` (project seconds). */
+  stepTo(t: number): void {
+    if (!this.offline) throw new Error('stepTo outside offline rendering');
+    this.offline.target = t;
+    this.dirty = true;
+  }
+
   pause(): void {
     this.playing = false;
     this.audio.stopVoice();
@@ -232,7 +281,7 @@ export class Player {
     if (this.busy) return;
     if (this.playing && !this.waiting) {
       const prev = this.t;
-      let next = prev + dt * this.rate;
+      let next = this.offline ? Math.max(prev, this.offline.target) : prev + dt * this.rate;
       if (!this.auto) {
         const b = this.currentBeat();
         if (b && b.kind !== 'pause' && b.text && next >= b.end) {
@@ -244,7 +293,7 @@ export class Player {
         next = this.duration;
         this.playing = false;
       }
-      for (const e of this.compiled.se) if (e.at > prev && e.at <= next) void this.playSe(e.assetId, e.volume);
+      if (!this.offline) for (const e of this.compiled.se) if (e.at > prev && e.at <= next) void this.playSe(e.assetId, e.volume);
       this.t = next;
       this.dirty = true;
     }
@@ -253,7 +302,7 @@ export class Player {
     const state = evaluate(this.compiled, this.t);
     if (state.sceneIndex !== this.sceneIdx) {
       this.busy = true;
-      this.show(this.playing && state.sceneIndex === this.sceneIdx + 1)
+      this.entering = this.show(this.playing && state.sceneIndex === this.sceneIdx + 1)
         .catch((e) => console.error(e))
         .finally(() => (this.busy = false));
       return;
@@ -266,7 +315,8 @@ export class Player {
   private async show(snapshot: boolean): Promise<void> {
     let state = evaluate(this.compiled, this.t);
     // Landing inside a scene's transition lead-in by a jump: the outgoing picture is rebuilt first so the transition has something to run over.
-    if (!snapshot && state.transition && state.sceneIndex > 0 && !this.stage.transitionActive) await this.rebuildOutgoing(state.sceneIndex);
+    // (An offline stretch starts like the first scene instead: the scene before it is not part of the output, so the transition comes from the colour.)
+    if (!snapshot && !this.freshStart && state.transition && state.sceneIndex > 0 && !this.stage.transitionActive) await this.rebuildOutgoing(state.sceneIndex);
     const changed = state.sceneIndex !== this.sceneIdx;
     if (changed) {
       const scene = this.compiled.scenes[state.sceneIndex]!;
@@ -419,6 +469,14 @@ export class Player {
 
   /** While a recorded line plays, the speaker's mouth follows the audio; the text-based mouth only drives beats without a recording. */
   private lipSync(state: RenderState): void {
+    if (this.offline) {
+      const cur = this.offline.mouth && this.voiceEventAt(this.t);
+      if (!cur) return;
+      const level = this.offline.mouth!(cur.ev, this.t);
+      const a = state.actors.find((x) => x.castId === cur.ev.speakerId);
+      if (a && level !== null) a.mouth = Math.min(1, level * state.ui.performance.mouthGain);
+      return;
+    }
     if (!this.audioOn || !this.playing || !this.compiled.voice) return;
     const cur = this.voiceEventAt(this.t);
     if (!cur) return;

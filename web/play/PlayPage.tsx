@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ProjectSchema, type Project } from '@shared/schema/project';
-import demoJson from '../../tests/fixtures/demo-project.json';
+import type { Project } from '@shared/schema/project';
 import type { Health } from '../api';
-import { loadProject } from '../projectsApi';
+import { usePlugins, type PlayButtonReg } from '../plugins/registry';
 import { AspectBox } from '../ui/AspectBox';
 import { RateSelect } from '../ui/RateSelect';
 import { PlaySeek, PlayTime } from './PlayClock';
+import { fetchProject } from './fetchProject';
 import { usePlayerHost } from './usePlayerHost';
 
 /** Window shapes: the editor's 16:9, and the original game's wide frame (reference frames are 1920x890). */
 const ASPECTS = [['16:9', 16 / 9], ['宽画幅 2.16:1', 1920 / 890]] as const;
-
-/** `/play/demo` is the bundled example; any other id is read from the project store. */
-async function fetchProject(id: string): Promise<Project> {
-  if (id === 'demo') return ProjectSchema.parse(demoJson);
-  return (await loadProject(id)).project;
-}
 
 export function PlayPage({ health, projectId }: { health: Health; projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
@@ -28,6 +22,8 @@ export function PlayPage({ health, projectId }: { health: Health; projectId: str
   const root = useRef<HTMLDivElement>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const keyboardFocus = useRef(false);
+  const pluginButtons = usePlugins((s) => s.playButtons);
+  const [pluginDialog, setPluginDialog] = useState<PlayButtonReg | null>(null);
 
   useEffect(() => {
     // Reset, then fetch: the project is server state keyed by id.
@@ -131,6 +127,7 @@ export function PlayPage({ health, projectId }: { health: Health; projectId: str
           <label>画幅<select value={aspect} onChange={(e) => setAspect(Number(e.target.value))} data-testid="play-aspect">
             {ASPECTS.map(([l, v]) => <option key={l} value={v}>{l}</option>)}
           </select></label>
+          {pluginButtons.map((b) => <button key={`${b.pluginId}:${b.id}`} onClick={() => setPluginDialog(b)} data-testid={`play-plugin-${b.pluginId}-${b.id}`} title={b.title ?? b.label}>{b.label}</button>)}
           <button onClick={() => void toggleFullscreen()} aria-pressed={fullscreen} data-testid="play-fullscreen">{fullscreen ? '退出全屏' : '全屏'}</button>
         </div>
         <div className="play-scene-row">
@@ -145,6 +142,7 @@ export function PlayPage({ health, projectId }: { health: Health; projectId: str
         </div>
         {fullscreenError && <p className="play-fullscreen-error" role="alert">{fullscreenError}</p>}
       </footer>
+      {pluginDialog && <pluginDialog.dialog projectId={projectId} onClose={() => setPluginDialog(null)} />}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { EditorApp } from './editor/EditorApp';
 import { ActorLab } from './lab/ActorLab';
 import { StageLab } from './lab/StageLab';
 import { PlayPage } from './play/PlayPage';
+import { PluginPage } from './plugins/PluginPage';
 import { SetupWizard } from './setup/SetupWizard';
 
 function HealthBar({ health, error }: { health: Health | null; error: string | null }) {
@@ -40,6 +41,9 @@ function MainApp() {
   }, [health, setup]);
   const isEditor = location.pathname === '/' || location.pathname.startsWith('/editor');
   const isPlay = location.pathname.startsWith('/play/');
+  const pluginRoute = /^\/plugin\/([^/]+)\/([^/]+)\/?$/.exec(location.pathname);
+  // a plugin page (e.g. an export running in its own tab) needs the asset library, nothing of the editor
+  if (pluginRoute && ready && !setup) return <PluginPage pluginId={decodeURIComponent(pluginRoute[1]!)} pageId={decodeURIComponent(pluginRoute[2]!)} />;
   if (ready && health && isEditor && !setup) return <EditorApp health={health} onHealthChanged={() => void reload()} />;
   return (
     <div className={`app${isPlay ? ' play-app' : ''}`}>

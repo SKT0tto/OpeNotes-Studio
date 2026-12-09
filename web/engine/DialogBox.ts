@@ -8,6 +8,7 @@
  * three lines, moves the whole dialogue area up for 4-6 lines and scrolls with the typewriter beyond six.
  */
 import { dialogView } from '@shared/style/dialogLayout';
+import { dialogGeometry, dialogGradientOpacity, dialogShadow, OVERLAY_FONT, speakerLabel } from '@shared/style/overlayLayout';
 import type { SubtitleRender, UiStyle } from '@shared/timeline/types';
 
 export interface Speaker {
@@ -16,12 +17,7 @@ export interface Speaker {
   color: string;
 }
 
-const FONT = '"Noto Sans SC","Source Han Sans SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif';
-
-const hexRgb = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
-};
+const FONT = OVERLAY_FONT;
 
 export class DialogBox {
   readonly el = document.createElement('div');
@@ -61,15 +57,8 @@ export class DialogBox {
     this.ro.observe(host);
   }
 
-  /** Names shown for a beat: "A & B" for co-speakers, "<name>的声音" for off-screen voices. */
   private nameOf(sub: SubtitleRender, d: UiStyle['dialog']): { text: string; color: string } | null {
-    if (sub.kind !== 'dialogue') return null;
-    const main = this.speakerOf(sub.speakerId);
-    if (!main) return null;
-    const all = [main, ...sub.coSpeakers.map((id) => this.speakerOf(id)).filter((x): x is Speaker => !!x)];
-    let text = all.map((s) => s.name).join(d.multiSeparator);
-    if (sub.variant === 'offscreen') text = d.offscreenNameTemplate.replace('{name}', text);
-    return { text, color: main.color };
+    return speakerLabel(sub, d, this.speakerOf);
   }
 
   /** `glow` (0..1) is the memory-glow strength on screen: the gradient fades towards `fx.glowDialogAlpha` of its opacity. */
@@ -103,7 +92,7 @@ export class DialogBox {
     this.el.dataset.kind = sub.kind;
     this.marker.hidden = count < sub.totalChars;
     if (relayout) this.relayout();
-    this.grad.style.opacity = String(1 - (1 - ui.fx.glowDialogAlpha) * Math.min(1, Math.max(0, glow)));
+    this.grad.style.opacity = String(dialogGradientOpacity(ui, glow));
   }
 
   /** Position everything from the style values (shares of the stage height) and the host's current size. */
@@ -113,28 +102,23 @@ export class DialogBox {
     if (!d || H === 0 || this.el.style.display === 'none') return;
     this.laidOutH = H;
     const px = (v: number) => `${v * H}px`;
-    // Wider than 16:9: the text column keeps its place relative to the 16:9 centre area instead of hugging the left edge.
-    const ox = Math.max(0, (this.host.clientWidth - (H * 16) / 9) / 2);
-    const pxl = (v: number) => `${v * H + ox}px`;
-    const shadow = `0 ${Math.max(1, H / 1080)}px ${Math.max(2, (2 * H) / 1080)}px rgba(0,0,0,${d.shadowAlpha})`;
+    const sh = dialogShadow(d, H);
+    const shadow = `0 ${sh.dy}px ${sh.blur}px ${sh.color}`;
     if (d.theme === 'plate') {
       this.layoutPlate(px, shadow);
       return;
     }
-    const rgb = hexRgb(d.color);
-    // an expanded line of 4+ rows moves the whole area (gradient, name, rule, text) up; the gradient keeps its fade length and just starts higher
-    const up = this.shiftUp * d.lineHeight;
-    const gy0 = d.gradientY0 - up;
-    const full = ((d.gradientY1 - d.gradientY0) / (1 - gy0)) * 100;
+    // positions shared with the offline renderer's canvas painter (shared/style/overlayLayout)
+    const g = dialogGeometry(d, this.host.clientWidth, H, this.shiftUp);
     this.marker.style.cssText = 'display:none';
-    this.grad.style.cssText = `position:absolute;left:0;right:0;top:${px(gy0)};bottom:0;background:linear-gradient(to bottom,rgba(${rgb},0) 0%,rgba(${rgb},${d.maxAlpha}) ${full}%,rgba(${rgb},${d.maxAlpha}) 100%)`;
-    this.name.style.cssText = `position:absolute;display:${this.hasName ? 'block' : 'none'};left:${pxl(d.nameLeft)};top:0;font-size:${px(d.nameSize)};line-height:${px(d.nameSize)};font-weight:${d.nameWeight};color:${d.nameColor};white-space:nowrap;text-shadow:${shadow}`;
-    this.rule.style.cssText = `position:absolute;display:${this.hasName ? 'block' : 'none'};left:${pxl(d.ruleLeft)};top:${px(d.ruleY - up)};width:${px(d.ruleLength)};height:${Math.max(1, d.ruleThickness * H)}px;background:linear-gradient(to right,${d.ruleColor} 0%,${d.ruleColor} 55%,rgba(${hexRgb(d.ruleColor)},0) 100%)`;
-    this.text.style.cssText = `position:absolute;left:${pxl(d.textLeft)};top:${px(d.textTop - up)};width:${px(d.textWidth)};font-size:${px(d.textSize)};line-height:${px(d.lineHeight)};font-weight:${d.textWeight};color:#fff;white-space:pre;text-shadow:${shadow}`;
+    this.grad.style.cssText = `position:absolute;left:0;right:0;top:${g.gradient.top}px;bottom:0;background:linear-gradient(to bottom,rgba(${g.gradient.rgb},0) 0%,rgba(${g.gradient.rgb},${g.gradient.maxAlpha}) ${g.gradient.solidPct}%,rgba(${g.gradient.rgb},${g.gradient.maxAlpha}) 100%)`;
+    this.name.style.cssText = `position:absolute;display:${this.hasName ? 'block' : 'none'};left:${g.name.left}px;top:0;font-size:${g.name.size}px;line-height:${g.name.size}px;font-weight:${g.name.weight};color:${g.name.color};white-space:nowrap;text-shadow:${shadow}`;
+    this.rule.style.cssText = `position:absolute;display:${this.hasName ? 'block' : 'none'};left:${g.rule.left}px;top:${g.rule.top}px;width:${g.rule.width}px;height:${g.rule.height}px;background:linear-gradient(to right,${g.rule.color} 0%,${g.rule.color} 55%,rgba(${g.rule.rgb},0) 100%)`;
+    this.text.style.cssText = `position:absolute;left:${g.text.left}px;top:${g.text.top}px;width:${g.text.width}px;font-size:${g.text.size}px;line-height:${g.text.lineHeight}px;font-weight:${g.text.weight};color:#fff;white-space:pre;text-shadow:${shadow}`;
     // Exact baseline: measure where the zero-size inline box of the name sits, then shift the name onto the style's baseline y.
     if (this.hasName) {
       const off = this.baseline.getBoundingClientRect().bottom - this.name.getBoundingClientRect().top;
-      this.name.style.top = `${(d.nameBaseline - up) * H - off}px`;
+      this.name.style.top = `${g.name.baseline - off}px`;
     }
   }
 
