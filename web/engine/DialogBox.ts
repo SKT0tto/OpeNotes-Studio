@@ -103,7 +103,8 @@ export class DialogBox {
     this.el.dataset.kind = sub.kind;
     this.marker.hidden = count < sub.totalChars;
     if (relayout) this.relayout();
-    this.grad.style.opacity = String(1 - (1 - ui.fx.glowDialogAlpha) * Math.min(1, Math.max(0, glow)));
+    // the memory glow fades the purple gradient; the opaque text window of the gbp theme stays as it is
+    this.grad.style.opacity = d.theme === 'gbp' ? '1' : String(1 - (1 - ui.fx.glowDialogAlpha) * Math.min(1, Math.max(0, glow)));
   }
 
   /** Position everything from the style values (shares of the stage height) and the host's current size. */
@@ -119,6 +120,10 @@ export class DialogBox {
     const shadow = `0 ${Math.max(1, H / 1080)}px ${Math.max(2, (2 * H) / 1080)}px rgba(0,0,0,${d.shadowAlpha})`;
     if (d.theme === 'plate') {
       this.layoutPlate(px, shadow);
+      return;
+    }
+    if (d.theme === 'gbp') {
+      this.layoutGbp(d, H, ox);
       return;
     }
     const rgb = hexRgb(d.color);
@@ -144,6 +149,28 @@ export class DialogBox {
     this.rule.style.cssText = 'display:none';
     this.text.style.cssText = `position:absolute;left:10%;right:10%;bottom:${px(0.07)};font-size:${px(0.034)};line-height:1.6;letter-spacing:.04em;color:#fff;white-space:pre-wrap;text-shadow:${shadow}`;
     this.marker.style.cssText = `position:absolute;right:8%;bottom:${px(0.075)};font-size:${px(0.026)};color:#fff`;
+  }
+
+  /**
+   * Girls Band Party story screen (measured on a 1920x1080 capture): a white, slightly see-through text window
+   * (x 196-1724, y 828-1047) with a pink name tab over its top-left corner (y 778-848) and dark grey text. Text
+   * position, size and width come from the style (the "gbp" preset), so the shared line layout still decides the rows;
+   * an expanded 4+ row line grows the window upwards.
+   */
+  private layoutGbp(d: UiStyle['dialog'], H: number, ox: number): void {
+    const u = (v: number) => (v / 1080) * H;
+    const up = this.shiftUp * d.lineHeight * H;
+    const left = ox + u(196);
+    const width = u(1528);
+    const top = u(828) - up;
+    const line = Math.max(1, u(2));
+    this.grad.style.cssText = `position:absolute;left:${left}px;width:${width}px;top:${top}px;height:${u(1047) - top}px;box-sizing:border-box;border-radius:${u(18)}px;background:rgba(255,255,255,.88);border:${line}px solid rgba(255,255,255,.95);box-shadow:0 ${u(3)}px ${u(10)}px rgba(0,0,0,.18)`;
+    // the tab: pink, rounded on the left, two white slanted stripes at its right end
+    const stripes = 'linear-gradient(110deg,transparent calc(100% - 3.1em),rgba(255,255,255,.85) calc(100% - 3.1em),rgba(255,255,255,.85) calc(100% - 2.75em),transparent calc(100% - 2.75em),transparent calc(100% - 2.35em),rgba(255,255,255,.85) calc(100% - 2.35em),rgba(255,255,255,.85) calc(100% - 2em),transparent calc(100% - 2em))';
+    this.name.style.cssText = `position:absolute;display:${this.hasName ? 'block' : 'none'};left:${left}px;top:${u(778) - up}px;height:${u(70)}px;min-width:${u(463)}px;box-sizing:border-box;padding:0 3.6em 0 ${d.nameLeft * H + ox - left}px;font-size:${d.nameSize * H}px;line-height:${u(70)}px;font-weight:500;letter-spacing:.04em;color:#fff;white-space:nowrap;background:${stripes},#FF3B72;border-radius:${u(14)}px ${u(6)}px ${u(6)}px ${u(14)}px;box-shadow:0 0 0 ${line}px #fff`;
+    this.rule.style.cssText = 'display:none';
+    this.text.style.cssText = `position:absolute;left:${d.textLeft * H + ox}px;top:${d.textTop * H - up}px;width:${d.textWidth * H}px;font-size:${d.textSize * H}px;line-height:${d.lineHeight * H}px;font-weight:${d.textWeight};color:#4E4E4C;white-space:pre`;
+    this.marker.style.cssText = `position:absolute;left:${left + width - u(64)}px;top:${u(996)}px;font-size:${u(28)}px;line-height:1;color:#FF3B72`;
   }
 
   get visibleText(): string {

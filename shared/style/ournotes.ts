@@ -117,7 +117,7 @@ const BASE = {
     emptySeconds: 1.8,
   },
   dialog: {
-    theme: 'ournotes' as 'ournotes' | 'plate',
+    theme: 'ournotes' as 'ournotes' | 'plate' | 'gbp',
     gradientY0: 0.7,
     gradientY1: 0.83,
     color: '#1A1030',
@@ -290,6 +290,15 @@ export const PRESETS: Record<string, { label: string; values: StyleValues }> = {
     label: '旧版面板 bandori-plate',
     values: { ...OURNOTES_STYLE, dialog: { ...OURNOTES_STYLE.dialog, theme: 'plate' }, performance: { ...OURNOTES_STYLE.performance, glideSeconds: 0.5 }, rhythm: { ...OURNOTES_STYLE.rhythm, textSpeedCps: 14, readingCps: 14, minLine: 1.2, tail: 0.45, minShotSeconds: 0, enforceMinShot: false } },
   },
+  /** Girls Band Party story screen: white text window, pink name tab, a "Menu" tab at the top right; 3 lines of 36 characters. */
+  gbp: {
+    label: '老邦风格 Girls Band Party',
+    values: {
+      ...OURNOTES_STYLE,
+      dialog: { ...OURNOTES_STYLE.dialog, theme: 'gbp', nameSize: 40 / 1080, nameLeft: 226 / 1080, textSize: 40 / 1080, textLeft: 226 / 1080, textTop: 862 / 1080, textWidth: 1440 / 1080, lineHeight: 58 / 1080, maxLines: 3 },
+      hud: { ...OURNOTES_STYLE.hud, autoVisible: false },
+    },
+  },
 };
 export const DEFAULT_PRESET = 'ournotes';
 
@@ -378,7 +387,7 @@ export const STYLE_FIELDS: StyleField[] = [
   bool('rhythm.enforceMinShot', '强制最短镜头（短句沿用上一机位）', G.rhythm),
   num('rhythm.silentSeconds', '无声节拍默认时长', G.rhythm, 0.3, 10, 0.1, 's'),
   num('rhythm.emptySeconds', '空景节拍默认时长', G.rhythm, 0.3, 10, 0.1, 's'),
-  { path: 'dialog.theme', label: '对话区主题', group: G.dialog, kind: 'enum', options: [['ournotes', '原作风格'], ['plate', '旧版面板']] },
+  { path: 'dialog.theme', label: '对话区主题', group: G.dialog, kind: 'enum', options: [['ournotes', '原作风格'], ['plate', '旧版面板'], ['gbp', '老邦风格']] },
   num('dialog.gradientY0', '渐变起点 y/H', G.dialog, 0, 1, 0.01),
   num('dialog.gradientY1', '渐变满强度 y/H', G.dialog, 0, 1, 0.01),
   color('dialog.color', '渐变颜色', G.dialog),

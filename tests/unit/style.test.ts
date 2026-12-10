@@ -104,7 +104,8 @@ describe('three-layer inheritance: preset -> project -> scene -> beat', () => {
   });
 
   it('presets: "bandori-plate" keeps the old look as a theme; unknown presets fall back', () => {
-    expect(Object.keys(PRESETS)).toEqual(['ournotes', 'bandori-plate']);
+    expect(Object.keys(PRESETS)).toEqual(['ournotes', 'bandori-plate', 'gbp']);
+    expect(resolveStyle({ preset: 'gbp' }).values.dialog.theme).toBe('gbp');
     expect(resolveStyle({ preset: 'bandori-plate' }).values.dialog.theme).toBe('plate');
     expect(resolveStyle({ preset: 'bandori-plate', overrides: { 'dialog.theme': 'ournotes' } }).values.dialog.theme).toBe('ournotes');
     expect(resolveStyle({ preset: 'nope' }).values.dialog.theme).toBe('ournotes');

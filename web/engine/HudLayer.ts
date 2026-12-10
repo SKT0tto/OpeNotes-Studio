@@ -2,7 +2,8 @@
  * HUD of the original: one round menu button at the top right (Auto / Log / Skip / Hide UI live inside it) and the
  * rotating auto-play mark at the bottom right; plus the place-name banner shown over establishing shots
  * (STYLE_REFERENCE 7.2, 7.3). Sizes are shares of the stage height; the banner is a pure function of the
- * RenderState, so seeking into it shows the right frame.
+ * RenderState, so seeking into it shows the right frame. With the "gbp" dialogue theme the menu button is the Girls Band
+ * Party one instead: a light-blue "菜单 ▶" tab flush with the top-right edge.
  */
 import type { RenderState, UiStyle } from '@shared/timeline/types';
 
@@ -20,6 +21,8 @@ const hexRgb = (hex: string) => {
   const n = parseInt(hex.slice(1), 16);
   return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 };
+/** Width of the side bars when the stage is wider than 16:9. */
+const sideBar = (W: number, H: number) => Math.max(0, (W - (H * 16) / 9) / 2);
 const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
 
 const AUTO_SVG =
@@ -41,6 +44,8 @@ export class HudLayer {
   private dialogShown = false;
   private blackout = false;
   private spin = 0;
+  /** Which menu button markup is in place ('round' bars or the 'gbp' tab label). */
+  private menuLook: 'round' | 'gbp' = 'round';
 
   constructor(
     private readonly host: HTMLElement,
@@ -175,13 +180,32 @@ export class HudLayer {
     const W = this.host.clientWidth;
     const hide = h.hideUi || this.uiHidden;
     const d = h.menuDiameter * H;
-    this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${h.menuVisible && !hide && !(h.menuHideOnBlack && this.blackout) ? 'flex' : 'none'};flex-direction:column;align-items:center;justify-content:center;gap:${d * 0.1}px;width:${d}px;height:${d}px;left:${W - h.menuRight * H - d / 2}px;top:${h.menuTop * H - d / 2}px;border-radius:50%;padding:0;cursor:pointer;background:linear-gradient(to bottom,${h.menuColorTop},${h.menuColorBottom});border:${Math.max(1, (2 * H) / 1080)}px solid ${h.menuRing}`;
-    for (const bar of Array.from(this.menu.children) as HTMLElement[]) bar.style.cssText = `display:block;width:${d * 0.42}px;height:${Math.max(2, d * 0.055)}px;border-radius:2px;background:#fff`;
-    this.pop.style.cssText = `position:absolute;pointer-events:auto;display:${this.pop.style.display === 'none' || hide ? 'none' : 'flex'};flex-direction:column;gap:2px;left:${W - h.menuRight * H - d / 2 - 2.2 * d}px;top:${(h.menuTop + h.menuDiameter / 2 + 0.01) * H}px;width:${3.2 * d}px;padding:${0.006 * H}px;border-radius:${0.012 * H}px;background:rgba(26,16,48,.92);border:1px solid ${h.menuRing}`;
-    for (const b of Array.from(this.pop.children) as HTMLElement[]) b.style.cssText = `all:unset;cursor:pointer;color:#fff;font-size:${0.026 * H}px;padding:${0.008 * H}px ${0.012 * H}px;border-radius:4px;font-family:${FONT}`;
+    const gbp = ui.dialog.theme === 'gbp';
+    const look = gbp ? 'gbp' : 'round';
+    if (look !== this.menuLook) {
+      this.menuLook = look;
+      this.menu.innerHTML = gbp ? '<span>菜单</span><span>▶</span>' : '<span></span><span></span><span></span>';
+    }
+    // pop-up menu / log panel: white with dark text under the gbp tab, dark purple otherwise
+    const panel = gbp ? 'background:rgba(255,255,255,.95);border:2px solid #FF3B72' : `background:rgba(26,16,48,.92);border:1px solid ${h.menuRing}`;
+    const menuShown = h.menuVisible && !hide && !(h.menuHideOnBlack && this.blackout);
+    if (gbp) {
+      // measured on a 1920x1080 capture: x 1698 to the right edge, y 18-146
+      const u = (v: number) => (v / 1080) * H;
+      const ox = sideBar(W, H);
+      const line = Math.max(1, u(3));
+      this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${menuShown ? 'flex' : 'none'};align-items:center;justify-content:center;gap:${u(22)}px;left:${W - ox - u(222)}px;width:${u(222) + ox + line}px;top:${u(18)}px;height:${u(128)}px;box-sizing:border-box;padding:0 ${ox}px 0 0;cursor:pointer;color:#4C5050;font-family:${FONT};font-size:${u(36)}px;font-weight:500;background:linear-gradient(to bottom,#CBE7FA,#E6F3FB 45%,#F2F4F3);border:${line}px solid #fff;border-radius:${u(16)}px 0 0 ${u(16)}px;box-shadow:0 ${u(2)}px ${u(8)}px rgba(0,0,0,.2)`;
+      const [label, arrow] = Array.from(this.menu.children) as HTMLElement[];
+      label!.style.cssText = 'display:block;letter-spacing:.06em';
+      arrow!.style.cssText = `display:block;font-size:${u(22)}px`;
+    }
+    if (!gbp) this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${menuShown ? 'flex' : 'none'};flex-direction:column;align-items:center;justify-content:center;gap:${d * 0.1}px;width:${d}px;height:${d}px;left:${W - h.menuRight * H - d / 2}px;top:${h.menuTop * H - d / 2}px;border-radius:50%;padding:0;cursor:pointer;background:linear-gradient(to bottom,${h.menuColorTop},${h.menuColorBottom});border:${Math.max(1, (2 * H) / 1080)}px solid ${h.menuRing}`;
+    if (!gbp) for (const bar of Array.from(this.menu.children) as HTMLElement[]) bar.style.cssText = `display:block;width:${d * 0.42}px;height:${Math.max(2, d * 0.055)}px;border-radius:2px;background:#fff`;
+    this.pop.style.cssText = `position:absolute;pointer-events:auto;display:${this.pop.style.display === 'none' || hide ? 'none' : 'flex'};flex-direction:column;gap:2px;${gbp ? `right:${sideBar(W, H) + 0.012 * H}px;top:${(156 / 1080) * H}px` : `left:${W - h.menuRight * H - d / 2 - 2.2 * d}px;top:${(h.menuTop + h.menuDiameter / 2 + 0.01) * H}px`};width:${3.2 * d}px;padding:${0.006 * H}px;border-radius:${0.012 * H}px;${panel}`;
+    for (const b of Array.from(this.pop.children) as HTMLElement[]) b.style.cssText = `all:unset;cursor:pointer;color:${gbp ? '#4C5050' : '#fff'};font-size:${0.026 * H}px;padding:${0.008 * H}px ${0.012 * H}px;border-radius:4px;font-family:${FONT}`;
     const ad = h.autoDiameter * H;
     this.auto.style.cssText = `position:absolute;display:${h.autoVisible && !hide && (!h.autoFollowsDialog || this.dialogShown) ? 'block' : 'none'};width:${ad}px;height:${ad}px;left:${W - h.autoRight * H - ad / 2}px;top:${h.autoTop * H - ad / 2}px;opacity:${h.autoAlpha * (this.autoOn ? 1 : 0.45)};transform:rotate(${this.spin}deg)`;
-    this.logPanel.style.cssText = `position:absolute;pointer-events:auto;display:${this.logPanel.style.display === 'none' || hide ? 'none' : 'block'};left:${0.4 * H}px;right:${0.4 * H}px;top:${0.1 * H}px;bottom:${0.2 * H}px;overflow:auto;padding:${0.02 * H}px;border-radius:${0.015 * H}px;background:rgba(26,16,48,.9);color:#fff;font-size:${0.028 * H}px;line-height:1.6`;
+    this.logPanel.style.cssText = `position:absolute;pointer-events:auto;display:${this.logPanel.style.display === 'none' || hide ? 'none' : 'block'};left:${0.4 * H}px;right:${0.4 * H}px;top:${0.1 * H}px;bottom:${0.2 * H}px;overflow:auto;padding:${0.02 * H}px;border-radius:${0.015 * H}px;${gbp ? 'background:rgba(255,255,255,.94);color:#4E4E4C;border:2px solid #FF3B72' : 'background:rgba(26,16,48,.9);color:#fff'};font-size:${0.028 * H}px;line-height:1.6`;
   }
 
   dispose(): void {
