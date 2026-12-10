@@ -16,6 +16,7 @@ let launched = false;
 
 export function ExportPage({ params }: { params: URLSearchParams }) {
   const host = getHost();
+  const { Section, Row } = host.ui;
   const settings = fromParams(params);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -73,43 +74,71 @@ export function ExportPage({ params }: { params: URLSearchParams }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [phase.kind]);
 
-  if (!settings) return <div className="mp4x-page"><p className="mp4x-error">缺少项目参数。请从编辑器或放映页的「导出 MP4」打开。</p></div>;
+  if (!settings) return <div className="ws"><p className="hint bad" style={{ padding: 16 }}>缺少项目参数。请从编辑器或放映页的「导出 MP4」打开。</p></div>;
 
   const share = progress ? progress.done / Math.max(1e-6, progress.total) : 0;
   const left = progress && share > 0.01 ? (elapsed / share) * (1 - share) : null;
   const speed = progress && elapsed > 0 ? progress.done / elapsed : null;
+  const busy = phase.kind === 'running' || phase.kind === 'loading';
+  const state = { loading: '准备中', running: '渲染中', done: '已完成', cancelled: '已取消', error: '失败' }[phase.kind];
   return (
-    <div className="mp4x-page" data-testid="mp4x-page">
-      <h1>导出 MP4{title && <span> · {title}</span>}</h1>
-      <p className="mp4x-sub">
-        {settings.height}p · {settings.fps} 帧 · {settings.wide ? '宽画幅 2.16:1' : '16:9'}{settings.hud ? ' · 带 HUD 图标' : ''} · {settings.sceneIds.length > 0 ? `${settings.sceneIds.length} 个场景` : '整部项目'}
-      </p>
-      <canvas ref={preview} className="mp4x-preview" width={640} height={settings.wide ? 296 : 360} />
-      {phase.kind === 'loading' && <p data-testid="mp4x-status">加载模型和场景…</p>}
-      {(phase.kind === 'running' || phase.kind === 'loading') && (
-        <>
-          <progress className="mp4x-bar" max={1} value={share} data-testid="mp4x-progress" />
-          {progress && (
-            <p className="mp4x-stats" data-testid="mp4x-status">
-              {(share * 100).toFixed(1)}% · {clock(progress.done)} / {clock(progress.total)} · 第 {progress.frame} / {progress.frames} 帧
-              {progress.scene && ` · ${progress.scene}`}<br />
-              已用 {clock(elapsed)}{left !== null && ` · 预计还要 ${clock(left)}`}{speed !== null && ` · ${speed.toFixed(2)}× 实时`}
-            </p>
-          )}
-          <p className="mp4x-note">请让这个标签页留在前台；切到别的标签页会变慢。</p>
-          <button className="btn" onClick={() => abort.current?.abort()} data-testid="mp4x-cancel">取消导出</button>
-        </>
-      )}
-      {phase.kind === 'done' && (
-        <div data-testid="mp4x-done">
-          <p>完成：{phase.result.name}（{phase.result.width}×{phase.result.height}，{clock(phase.result.duration)}，{phase.result.frames} 帧，{mb(phase.result.size)}{phase.result.audio ? '' : '，无音轨'}），用时 {clock(elapsed)}。</p>
-          {phase.result.warnings.map((w) => <p key={w} className="mp4x-warn">{w}</p>)}
-          <a className="btn primary" href={phase.result.url} download={phase.result.name} data-testid="mp4x-download">下载 MP4</a>
-          <p className="mp4x-note">文件也保存在软件目录的 data/plugins/mp4-export/exports/ 里，7 天后自动清理。</p>
+    <div className="ws" data-testid="mp4x-page">
+      <header className="ws-top">
+        <span className="ws-title">导出 MP4{title && ` · ${title}`}</span>
+        <span className="hint" style={{ marginLeft: 'auto' }}>{state}</span>
+      </header>
+      <div className="mp4x-mid">
+        <div className="mp4x-view">
+          {phase.kind === 'done'
+            ? <video src={phase.result.url} controls playsInline data-testid="mp4x-video" />
+            : <canvas ref={preview} width={1280} height={settings.wide ? 592 : 720} />}
+          {phase.kind === 'loading' && <span className="hint">加载模型和场景…</span>}
         </div>
-      )}
-      {phase.kind === 'cancelled' && <p data-testid="mp4x-cancelled">已取消，半成品文件已删除。可以关掉这个标签页。</p>}
-      {phase.kind === 'error' && <p className="mp4x-error" role="alert" data-testid="mp4x-error">导出失败：{phase.message}</p>}
+        <aside className="mp4x-side">
+          <div className="panel-title">导出</div>
+          <div className="panel-scroll">
+            {busy && (
+              <Section title="进度" hint={`${(share * 100).toFixed(1)}%`} testid="mp4x-status">
+                <div className="mp4x-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} data-testid="mp4x-progress">
+                  <div style={{ width: `${share * 100}%` }} />
+                </div>
+                <Row label="时间"><span className="mp4x-val">{progress ? `${clock(progress.done)} / ${clock(progress.total)}` : '—'}</span></Row>
+                <Row label="帧"><span className="mp4x-val">{progress ? `${progress.frame} / ${progress.frames}` : '—'}</span></Row>
+                <Row label="场景"><span>{progress?.scene || '—'}</span></Row>
+                <Row label="已用"><span className="mp4x-val">{clock(elapsed)}</span></Row>
+                <Row label="剩余"><span className="mp4x-val">{left !== null ? clock(left) : '—'}</span></Row>
+                <Row label="速度"><span className="mp4x-val">{speed !== null ? `${speed.toFixed(2)}× 实时` : '—'}</span></Row>
+              </Section>
+            )}
+            {phase.kind === 'done' && (
+              <Section title="文件" testid="mp4x-done">
+                <Row label="文件名"><span title={phase.result.name}>{phase.result.name}</span></Row>
+                <Row label="尺寸"><span className="mp4x-val">{phase.result.width}×{phase.result.height} · {settings.fps} fps</span></Row>
+                <Row label="时长"><span className="mp4x-val">{clock(phase.result.duration)} · {phase.result.frames} 帧</span></Row>
+                <Row label="大小"><span className="mp4x-val">{mb(phase.result.size)}{phase.result.audio ? '' : ' · 无音轨'}</span></Row>
+                <Row label="用时"><span className="mp4x-val">{clock(elapsed)}</span></Row>
+                {phase.result.warnings.map((w) => <p key={w} className="hint warn">{w}</p>)}
+              </Section>
+            )}
+            <Section title="设置">
+              <Row label="分辨率"><span className="mp4x-val">{settings.height}p</span></Row>
+              <Row label="帧率"><span className="mp4x-val">{settings.fps} 帧</span></Row>
+              <Row label="画幅"><span>{settings.wide ? '宽画幅 2.16:1' : '16:9'}</span></Row>
+              <Row label="HUD 图标"><span>{settings.hud ? '带上' : '不带'}</span></Row>
+              <Row label="片尾"><span>{settings.outro ? 'Made by OpeNotes Studio' : '不加'}</span></Row>
+              <Row label="范围"><span>{settings.sceneIds.length > 0 ? `${settings.sceneIds.length} 个场景` : '整部项目'}</span></Row>
+            </Section>
+            {busy && <p className="hint">请让这个标签页留在前台，切到别的标签页会变慢。</p>}
+            {phase.kind === 'done' && <p className="hint">已开始下载。文件也保存在 data/plugins/mp4-export/exports/，7 天后自动清理。</p>}
+            {phase.kind === 'cancelled' && <p className="hint" data-testid="mp4x-cancelled">已取消，半成品文件已删除。可以关掉这个标签页。</p>}
+            {phase.kind === 'error' && <p className="hint bad" role="alert" data-testid="mp4x-error">导出失败：{phase.message}</p>}
+            <div className="modal-actions">
+              {busy && <button className="btn danger" onClick={() => abort.current?.abort()} data-testid="mp4x-cancel">取消导出</button>}
+              {phase.kind === 'done' && <a className="btn primary" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }} href={phase.result.url} download={phase.result.name} data-testid="mp4x-download">再次下载</a>}
+            </div>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

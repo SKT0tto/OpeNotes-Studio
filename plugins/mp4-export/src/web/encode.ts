@@ -5,7 +5,8 @@
  */
 import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, Quality, StreamTarget, canEncodeAudio, canEncodeVideo, type StreamTargetChunk } from 'mediabunny';
 import type { HostApi, OfflineRenderSession } from '../../../../shared/plugins/api';
-import { AUDIO_BITRATE, type ExportSettings, videoBitrate } from '../settings';
+import { AUDIO_BITRATE, OUTRO_SECONDS, type ExportSettings, videoBitrate } from '../settings';
+import { loadWordmark, paintOutro } from './outro';
 
 const PLUGIN = 'mp4-export';
 /** Audio is mixed and encoded in pieces of this many seconds, interleaved with the video (no 10-minute float buffer). */
@@ -109,14 +110,24 @@ export async function runExport(host: HostApi, s: ExportSettings, title: string,
     }
     await output.start();
     let audioDone = 0;
-    const total = session.duration;
-    /** Mix and add audio up to output second `until` (a chunk at a time, ahead of the video). */
+    const film = session.duration;
+    const logo = s.outro ? await loadWordmark(host.brand?.wordmarkUrl) : null;
+    const outroFrames = s.outro ? Math.round(OUTRO_SECONDS * session.fps) : 0;
+    const frameCount = session.frameCount + outroFrames;
+    const total = film + outroFrames / session.fps;
+    /** Mix and add audio up to output second `until` (a chunk at a time, ahead of the video); silence under the end credit. */
     const audioUpTo = async (until: number) => {
       if (!audio) return;
       while (audioDone < Math.min(until, total) - 1e-9) {
-        const len = Math.min(AUDIO_CHUNK, total - audioDone);
-        await audio.add(await session.renderAudioChunk(audioDone, len));
-        audioDone += len;
+        if (audioDone < film - 1e-9) {
+          const len = Math.min(AUDIO_CHUNK, film - audioDone);
+          await audio.add(await session.renderAudioChunk(audioDone, len));
+          audioDone += len;
+        } else {
+          const len = Math.min(AUDIO_CHUNK, total - audioDone);
+          await audio.add(new AudioBuffer({ numberOfChannels: 2, sampleRate: session.audioRate, length: Math.max(1, Math.round(len * session.audioRate)) }));
+          audioDone += len;
+        }
       }
     };
     let frame = first;
@@ -124,10 +135,20 @@ export async function runExport(host: HostApi, s: ExportSettings, title: string,
       check();
       await audioUpTo(frame.timestampUs / 1e6 + AUDIO_CHUNK);
       await video.add(frame.timestampUs / 1e6, frame.durationUs / 1e6);
-      onProgress({ frame: frame.index + 1, frames: session.frameCount, done: (frame.timestampUs + frame.durationUs) / 1e6, total, scene: frame.sceneTitle, canvas: frame.canvas });
+      onProgress({ frame: frame.index + 1, frames: frameCount, done: (frame.timestampUs + frame.durationUs) / 1e6, total, scene: frame.sceneTitle, canvas: frame.canvas });
       const next = await session.next();
       if (!next) break;
       frame = next;
+    }
+    // the end credit, drawn on the same canvas the encoder reads
+    const ctx = frame.canvas.getContext('2d')!;
+    for (let i = 0; i < outroFrames; i++) {
+      check();
+      const t = i / session.fps;
+      await audioUpTo(film + t + AUDIO_CHUNK);
+      paintOutro(ctx, logo, frame.canvas.width, frame.canvas.height, t + 0.5 / session.fps, OUTRO_SECONDS);
+      await video.add(film + t, 1 / session.fps);
+      onProgress({ frame: session.frameCount + i + 1, frames: frameCount, done: film + t + 1 / session.fps, total, scene: '片尾', canvas: frame.canvas });
     }
     await audioUpTo(total);
     video.close();
@@ -139,7 +160,7 @@ export async function runExport(host: HostApi, s: ExportSettings, title: string,
     unfinished = null;
     return {
       id, size: info.size, name: info.name, url: `/api/plugins/${PLUGIN}/jobs/${id}/file`, width: session.width, height: session.height,
-      duration: total, frames: session.frameCount, audio: audio !== null, warnings,
+      duration: total, frames: frameCount, audio: audio !== null, warnings,
     };
   } catch (e) {
     if (output) await output.cancel().catch(() => undefined);

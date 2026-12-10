@@ -145,6 +145,8 @@ export interface OfflineRenderSession {
 export interface HostApi {
   apiVersion: typeof PLUGIN_API_VERSION;
   studioVersion: string;
+  /** The studio's own logo files (URLs the page can load), e.g. for a credit at the end of an export (1.4.0+). */
+  brand?: { wordmarkUrl: string; iconUrl: string };
   /** A button in the editor's top bar; `dialog` opens when it is clicked. */
   registerTopBarButton(b: { id: string; label: string; title?: string; dialog: ComponentType<{ onClose(): void }> }): void;
   /** A section in the inspector's line tab, shown for the selected line. */

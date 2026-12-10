@@ -8,6 +8,8 @@ import { useVoicePrefs } from '../store/voicePrefs';
 import { fetchHealth } from '../api';
 import { fetchProject } from '../play/fetchProject';
 import { applyBeatVoice } from './patches';
+import brandIconUrl from '../editor/brand/icon.svg?url';
+import brandWordmarkUrl from '../editor/brand/wordmark.svg?url';
 import { addButton, addPage, addPlayButton, addSection, pluginPageUrl } from './registry';
 
 const snapshot = (): StudioSnapshot => {
@@ -26,6 +28,7 @@ export function createHostApi(pluginId: string): HostApi {
   return {
     apiVersion: PLUGIN_API_VERSION,
     studioVersion: pkg.version,
+    brand: { wordmarkUrl: brandWordmarkUrl, iconUrl: brandIconUrl },
     registerTopBarButton: (b) => addButton({ pluginId, ...b }),
     registerInspectorSection: (s) => addSection({ pluginId, ...s }),
     registerPlayButton: (b) => addPlayButton({ pluginId, ...b }),

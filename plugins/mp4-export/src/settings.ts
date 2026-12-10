@@ -11,9 +11,14 @@ export interface ExportSettings {
   fps: (typeof FPS)[number];
   wide: boolean;
   hud: boolean;
+  /** A short credit at the end: the OpeNotes Studio logo on black. */
+  outro: boolean;
 }
 
-export const defaultSettings = (projectId: string): ExportSettings => ({ projectId, sceneIds: [], height: 1080, fps: 30, wide: false, hud: false });
+/** Length of the end credit, seconds. */
+export const OUTRO_SECONDS = 3;
+
+export const defaultSettings = (projectId: string): ExportSettings => ({ projectId, sceneIds: [], height: 1080, fps: 30, wide: false, hud: false, outro: true });
 
 /** URL parameters of the export page. */
 export function toParams(s: ExportSettings): Record<string, string> {
@@ -21,6 +26,7 @@ export function toParams(s: ExportSettings): Record<string, string> {
   if (s.sceneIds.length > 0) p.scenes = s.sceneIds.join(',');
   if (s.wide) p.wide = '1';
   if (s.hud) p.hud = '1';
+  if (!s.outro) p.outro = '0';
   return p;
 }
 
@@ -38,6 +44,7 @@ export function fromParams(q: URLSearchParams): ExportSettings | null {
     fps: (FPS as readonly number[]).includes(fps) ? (fps as ExportSettings['fps']) : d.fps,
     wide: q.get('wide') === '1',
     hud: q.get('hud') === '1',
+    outro: q.get('outro') !== '0',
   };
 }
 

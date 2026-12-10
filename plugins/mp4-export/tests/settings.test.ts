@@ -3,11 +3,13 @@ import { clock, defaultSettings, fileNameFor, fromParams, toParams, videoBitrate
 
 describe('export settings', () => {
   it('round-trips through the page URL', () => {
-    const s = { ...defaultSettings('p_1'), sceneIds: ['s1', 's3'], height: 720 as const, fps: 60 as const, wide: true, hud: true };
+    const s = { ...defaultSettings('p_1'), sceneIds: ['s1', 's3'], height: 720 as const, fps: 60 as const, wide: true, hud: true, outro: false };
     expect(fromParams(new URLSearchParams(toParams(s)))).toEqual(s);
     const d = defaultSettings('demo');
     expect(fromParams(new URLSearchParams(toParams(d)))).toEqual(d);
     expect(toParams(d)).toEqual({ project: 'demo', h: '1080', fps: '30' });
+    expect(d.outro).toBe(true);
+    expect(toParams(s).outro).toBe('0');
   });
 
   it('falls back to defaults for unknown values and needs a project', () => {
