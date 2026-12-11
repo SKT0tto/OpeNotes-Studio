@@ -6,6 +6,7 @@
  * Party one instead: a light-blue "菜单 ▶" tab flush with the top-right edge.
  */
 import type { RenderState, UiStyle } from '@shared/timeline/types';
+import { autoSpin, bannerGeometry, GBP_PINK, gbpMenuGeometry, hudGeometry, hudVisibility, isBlackout, OVERLAY_FONT } from '@shared/style/overlayLayout';
 
 export interface HudActions {
   /** Toggle automatic line advance; returns the new state. */
@@ -16,14 +17,7 @@ export interface HudActions {
   log(): Array<{ name: string; text: string }>;
 }
 
-const FONT = '"Noto Sans SC","Source Han Sans SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif';
-const hexRgb = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
-};
-/** Width of the side bars when the stage is wider than 16:9. */
-const sideBar = (W: number, H: number) => Math.max(0, (W - (H * 16) / 9) / 2);
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
+const FONT = OVERLAY_FONT;
 
 const AUTO_SVG =
   '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 0-13.7-5.6"/><path d="M5.5 3.2v3.6h3.6"/><path d="M4 12a8 8 0 0 0 13.7 5.6"/><path d="M18.5 20.8v-3.6h-3.6"/></svg>';
@@ -142,9 +136,7 @@ export class HudLayer {
 
   update(state: RenderState): void {
     const dialogShown = state.subtitle !== null;
-    const tr = state.transition;
-    // pure black: a fade key at full strength, or the black phase of a dip / scene change lead-in
-    const blackout = state.fade.alpha > 0.95 || (tr !== null && (tr.kind === 'scene_black' || tr.kind === 'dip_black') && tr.seconds >= tr.pause + tr.out - 1e-6);
+    const blackout = isBlackout(state);
     const changed = this.ui !== state.ui || this.dialogShown !== dialogShown || this.blackout !== blackout;
     this.ui = state.ui;
     this.dialogShown = dialogShown;
@@ -152,7 +144,7 @@ export class HudLayer {
     if (changed) this.relayout();
     // The auto-play mark turns with the project clock: pausing stops it and seeking is consistent, at any refresh rate.
     if (this.autoOn) {
-      this.spin = (state.t * state.ui.hud.autoSpinDegPerSec) % 360;
+      this.spin = autoSpin(state.t, state.ui.hud);
       this.auto.style.transform = `rotate(${this.spin}deg)`;
     }
     const loc = state.location;
@@ -162,14 +154,10 @@ export class HudLayer {
       this.banner.style.display = 'none';
       return;
     }
-    const dist = l.slideDistance * H;
-    const k = loc.phase === 'in' ? easeOut(loc.progress) : loc.phase === 'hold' ? 1 : 1 - loc.progress;
-    const dx = loc.phase === 'in' ? (1 - k) * dist : loc.phase === 'out' ? -loc.progress * dist : 0;
-    const a = hexRgb(l.color);
-    const solid = ((l.fadeHalf - l.solidHalf) / (2 * l.fadeHalf)) * 100;
+    const g = bannerGeometry(loc, l, this.host.clientWidth, H);
     this.bannerText.textContent = loc.text;
-    this.banner.style.cssText = `position:absolute;display:flex;align-items:center;justify-content:center;left:50%;top:${(l.centerY - l.height / 2) * H}px;height:${l.height * H}px;width:${2 * l.fadeHalf * H}px;transform:translateX(calc(-50% + ${dx}px));opacity:${k};background:linear-gradient(to right,rgba(${a},0) 0%,rgba(${a},${l.alpha}) ${solid}%,rgba(${a},${l.alpha}) ${100 - solid}%,rgba(${a},0) 100%)`;
-    this.bannerText.style.cssText = `color:${l.textColor};font-size:${l.textSize * H}px;line-height:1;font-weight:500;letter-spacing:.06em;-webkit-text-stroke:${Math.max(1, (2 * H) / 1080)}px ${l.strokeColor};paint-order:stroke fill;text-shadow:0 ${Math.max(1, H / 540)}px ${Math.max(2, H / 270)}px rgba(0,0,0,.45)`;
+    this.banner.style.cssText = `position:absolute;display:flex;align-items:center;justify-content:center;left:50%;top:${g.top}px;height:${g.height}px;width:${g.width}px;transform:translateX(calc(-50% + ${g.dx}px));opacity:${g.opacity};background:linear-gradient(to right,rgba(${g.rgb},0) 0%,rgba(${g.rgb},${g.alpha}) ${g.solidPct}%,rgba(${g.rgb},${g.alpha}) ${100 - g.solidPct}%,rgba(${g.rgb},0) 100%)`;
+    this.bannerText.style.cssText = `color:${g.text.color};font-size:${g.text.size}px;line-height:1;font-weight:500;letter-spacing:.06em;-webkit-text-stroke:${g.text.stroke}px ${g.text.strokeColor};paint-order:stroke fill;text-shadow:0 ${g.shadow.dy}px ${g.shadow.blur}px ${g.shadow.color}`;
   }
 
   private relayout(): void {
@@ -179,33 +167,33 @@ export class HudLayer {
     const h = ui.hud;
     const W = this.host.clientWidth;
     const hide = h.hideUi || this.uiHidden;
-    const d = h.menuDiameter * H;
+    const geo = hudGeometry(h, W, H);
+    const vis = hudVisibility(h, this.dialogShown, this.blackout, this.uiHidden);
+    const d = geo.menu.d;
     const gbp = ui.dialog.theme === 'gbp';
     const look = gbp ? 'gbp' : 'round';
+    const tab = gbpMenuGeometry(W, H);
     if (look !== this.menuLook) {
       this.menuLook = look;
-      this.menu.innerHTML = gbp ? '<span>菜单</span><span>▶</span>' : '<span></span><span></span><span></span>';
+      this.menu.innerHTML = gbp ? `<span>${tab.label.text}</span><span>${tab.arrow.text}</span>` : '<span></span><span></span><span></span>';
     }
     // pop-up menu / log panel: white with dark text under the gbp tab, dark purple otherwise
-    const panel = gbp ? 'background:rgba(255,255,255,.95);border:2px solid #FF3B72' : `background:rgba(26,16,48,.92);border:1px solid ${h.menuRing}`;
-    const menuShown = h.menuVisible && !hide && !(h.menuHideOnBlack && this.blackout);
+    const panel = gbp ? `background:rgba(255,255,255,.95);border:2px solid ${GBP_PINK}` : `background:rgba(26,16,48,.92);border:1px solid ${h.menuRing}`;
     if (gbp) {
-      // measured on a 1920x1080 capture: x 1698 to the right edge, y 18-146
-      const u = (v: number) => (v / 1080) * H;
-      const ox = sideBar(W, H);
-      const line = Math.max(1, u(3));
-      this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${menuShown ? 'flex' : 'none'};align-items:center;justify-content:center;gap:${u(22)}px;left:${W - ox - u(222)}px;width:${u(222) + ox + line}px;top:${u(18)}px;height:${u(128)}px;box-sizing:border-box;padding:0 ${ox}px 0 0;cursor:pointer;color:#4C5050;font-family:${FONT};font-size:${u(36)}px;font-weight:500;background:linear-gradient(to bottom,#CBE7FA,#E6F3FB 45%,#F2F4F3);border:${line}px solid #fff;border-radius:${u(16)}px 0 0 ${u(16)}px;box-shadow:0 ${u(2)}px ${u(8)}px rgba(0,0,0,.2)`;
+      const stops = tab.stops.map(([at, c]) => `${c} ${at * 100}%`).join(',');
+      this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${vis.menu ? 'flex' : 'none'};align-items:center;justify-content:center;gap:${tab.gap}px;left:${tab.left}px;width:${tab.width}px;top:${tab.top}px;height:${tab.height}px;box-sizing:border-box;padding:0 ${tab.ox}px 0 0;cursor:pointer;color:${tab.color};font-family:${FONT};font-size:${tab.label.size}px;font-weight:${tab.weight};background:linear-gradient(to bottom,${stops});border:${tab.border}px solid #fff;border-radius:${tab.radius}px 0 0 ${tab.radius}px;box-shadow:0 ${tab.shadow.dy}px ${tab.shadow.blur}px ${tab.shadow.color}`;
       const [label, arrow] = Array.from(this.menu.children) as HTMLElement[];
-      label!.style.cssText = 'display:block;letter-spacing:.06em';
-      arrow!.style.cssText = `display:block;font-size:${u(22)}px`;
+      label!.style.cssText = `display:block;letter-spacing:${tab.label.letterSpacing}px`;
+      arrow!.style.cssText = `display:block;font-size:${tab.arrow.size}px`;
+    } else {
+      this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${vis.menu ? 'flex' : 'none'};flex-direction:column;align-items:center;justify-content:center;gap:${geo.menu.gap}px;width:${d}px;height:${d}px;left:${geo.menu.cx - d / 2}px;top:${geo.menu.cy - d / 2}px;border-radius:50%;padding:0;cursor:pointer;background:linear-gradient(to bottom,${h.menuColorTop},${h.menuColorBottom});border:${geo.menu.border}px solid ${h.menuRing}`;
+      for (const bar of Array.from(this.menu.children) as HTMLElement[]) bar.style.cssText = `display:block;width:${geo.menu.barW}px;height:${geo.menu.barH}px;border-radius:2px;background:#fff`;
     }
-    if (!gbp) this.menu.style.cssText = `position:absolute;pointer-events:auto;display:${menuShown ? 'flex' : 'none'};flex-direction:column;align-items:center;justify-content:center;gap:${d * 0.1}px;width:${d}px;height:${d}px;left:${W - h.menuRight * H - d / 2}px;top:${h.menuTop * H - d / 2}px;border-radius:50%;padding:0;cursor:pointer;background:linear-gradient(to bottom,${h.menuColorTop},${h.menuColorBottom});border:${Math.max(1, (2 * H) / 1080)}px solid ${h.menuRing}`;
-    if (!gbp) for (const bar of Array.from(this.menu.children) as HTMLElement[]) bar.style.cssText = `display:block;width:${d * 0.42}px;height:${Math.max(2, d * 0.055)}px;border-radius:2px;background:#fff`;
-    this.pop.style.cssText = `position:absolute;pointer-events:auto;display:${this.pop.style.display === 'none' || hide ? 'none' : 'flex'};flex-direction:column;gap:2px;${gbp ? `right:${sideBar(W, H) + 0.012 * H}px;top:${(156 / 1080) * H}px` : `left:${W - h.menuRight * H - d / 2 - 2.2 * d}px;top:${(h.menuTop + h.menuDiameter / 2 + 0.01) * H}px`};width:${3.2 * d}px;padding:${0.006 * H}px;border-radius:${0.012 * H}px;${panel}`;
-    for (const b of Array.from(this.pop.children) as HTMLElement[]) b.style.cssText = `all:unset;cursor:pointer;color:${gbp ? '#4C5050' : '#fff'};font-size:${0.026 * H}px;padding:${0.008 * H}px ${0.012 * H}px;border-radius:4px;font-family:${FONT}`;
-    const ad = h.autoDiameter * H;
-    this.auto.style.cssText = `position:absolute;display:${h.autoVisible && !hide && (!h.autoFollowsDialog || this.dialogShown) ? 'block' : 'none'};width:${ad}px;height:${ad}px;left:${W - h.autoRight * H - ad / 2}px;top:${h.autoTop * H - ad / 2}px;opacity:${h.autoAlpha * (this.autoOn ? 1 : 0.45)};transform:rotate(${this.spin}deg)`;
-    this.logPanel.style.cssText = `position:absolute;pointer-events:auto;display:${this.logPanel.style.display === 'none' || hide ? 'none' : 'block'};left:${0.4 * H}px;right:${0.4 * H}px;top:${0.1 * H}px;bottom:${0.2 * H}px;overflow:auto;padding:${0.02 * H}px;border-radius:${0.015 * H}px;${gbp ? 'background:rgba(255,255,255,.94);color:#4E4E4C;border:2px solid #FF3B72' : 'background:rgba(26,16,48,.9);color:#fff'};font-size:${0.028 * H}px;line-height:1.6`;
+    this.pop.style.cssText = `position:absolute;pointer-events:auto;display:${this.pop.style.display === 'none' || hide ? 'none' : 'flex'};flex-direction:column;gap:2px;${gbp ? `right:${tab.ox + 0.012 * H}px;top:${(156 / 1080) * H}px` : `left:${W - h.menuRight * H - d / 2 - 2.2 * d}px;top:${(h.menuTop + h.menuDiameter / 2 + 0.01) * H}px`};width:${3.2 * d}px;padding:${0.006 * H}px;border-radius:${0.012 * H}px;${panel}`;
+    for (const b of Array.from(this.pop.children) as HTMLElement[]) b.style.cssText = `all:unset;cursor:pointer;color:${gbp ? tab.color : '#fff'};font-size:${0.026 * H}px;padding:${0.008 * H}px ${0.012 * H}px;border-radius:4px;font-family:${FONT}`;
+    const ad = geo.auto.d;
+    this.auto.style.cssText = `position:absolute;display:${vis.auto ? 'block' : 'none'};width:${ad}px;height:${ad}px;left:${geo.auto.cx - ad / 2}px;top:${geo.auto.cy - ad / 2}px;opacity:${h.autoAlpha * (this.autoOn ? 1 : 0.45)};transform:rotate(${this.spin}deg)`;
+    this.logPanel.style.cssText = `position:absolute;pointer-events:auto;display:${this.logPanel.style.display === 'none' || hide ? 'none' : 'block'};left:${0.4 * H}px;right:${0.4 * H}px;top:${0.1 * H}px;bottom:${0.2 * H}px;overflow:auto;padding:${0.02 * H}px;border-radius:${0.015 * H}px;${gbp ? `background:rgba(255,255,255,.94);color:#4E4E4C;border:2px solid ${GBP_PINK}` : 'background:rgba(26,16,48,.9);color:#fff'};font-size:${0.028 * H}px;line-height:1.6`;
   }
 
   dispose(): void {

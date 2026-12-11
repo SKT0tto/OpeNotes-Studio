@@ -16,6 +16,12 @@ Runtime dependencies (exact versions pinned in `package.json`):
 | yazl | 3.3.1 | MIT | zip writing for `npm run pack-assets` (depends on `buffer-crc32`, MIT) |
 | yauzl | 3.4.0 | MIT | safe zip reading for asset import (`server/assets/import/zip.ts`); depends on `pend` (MIT) |
 
+Bundled into an optional plugin only (not part of the studio download):
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| mediabunny | 1.66.5 | MPL-2.0 | MP4 muxing and WebCodecs encoding, bundled unmodified into `plugins/mp4-export/web.js` (released as its own zip). MPL-2.0 covers only mediabunny's own files; its source is at https://github.com/Vanilagy/mediabunny. Listed in `devDependencies` because only the plugin build uses it. |
+
 Development tooling: typescript, tsx, vite (6.4.2), @vitejs/plugin-react, vitest, @playwright/test, concurrently, eslint, typescript-eslint, eslint-plugin-react-hooks, globals, @types/* (all MIT/Apache-2.0).
 
 ## Not bundled / not reused

@@ -222,6 +222,8 @@ export class Stage {
     return this.governor.low;
   }
   private readonly governor = new QualityGovernor();
+  /** Offline rendering (export): always full quality, whatever a frame costs. */
+  lockQuality = false;
   private frameStart = 0;
   /** First ticker listener of a frame: the clock for the frame's work time. */
   private readonly markFrameStart = (): void => {
@@ -231,6 +233,10 @@ export class Stage {
   private readonly markFrameEnd = (): void => {
     const force = (globalThis as { __quality?: string }).__quality;
     const travel = this.scene?.travel === true;
+    if (this.lockQuality) {
+      this.governor.low = false;
+      return;
+    }
     if (force) {
       this.governor.low = force === 'low' && travel;
       return;
@@ -292,6 +298,11 @@ export class Stage {
   /** Freeze the scene on screen (for a following transition). */
   captureSnapshot(): void {
     this.transitions.capture(this.sceneRoot);
+  }
+
+  /** Forget a frozen transition picture (an offline stretch starts without one). */
+  dropSnapshot(): void {
+    this.transitions.clear();
   }
 
   /** Load the background texture and every model the scene may use (all costumes). */
